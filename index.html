@@ -803,7 +803,7 @@ const I18N = {
     sortBy:'Sort by',
     aiSummary:'AI executive summary',
     editorChecked:'editor-checked',
-    digestLedeLong:'News, guidelines and research on palliative care from PACED, its partners and trusted international sources. Each item opens with a short summary checked by a PACED editor.',
+    digestLedeLong:'News, research and guidance on palliative care from partners and trusted international sources such as WHO, EAPC and regional health ministries. Each item opens with a short summary checked by a PACED editor.',
     supportTitle:'Ask a colleague across the border',
     supportLede:'Request clinical guidance on a difficult case, a training visit, or an introduction to a regional partner. A coordinator who speaks your language will pick it up.',
     sendRequest:'Send request',
@@ -856,7 +856,7 @@ const I18N = {
     sortBy:'Сортировка',
     aiSummary:'Краткое ИИ-резюме',
     editorChecked:'проверено редактором',
-    digestLedeLong:'Новости, руководства и исследования по паллиативной помощи от PACED, партнёров и международных источников. Каждый материал начинается с краткого резюме, проверенного редактором PACED.',
+    digestLedeLong:'Новости, исследования и рекомендации по паллиативной помощи от партнёров и международных источников (ВОЗ, EAPC, министерства здравоохранения региона). Каждый материал начинается с краткого резюме, проверенного редактором PACED.',
     supportTitle:'Спросите коллегу из другой страны',
     supportLede:'Запросите клиническую консультацию, обучение или знакомство с региональным партнёром. Запрос примет координатор, говорящий на вашем языке.',
     sendRequest:'Отправить запрос',
@@ -1383,7 +1383,7 @@ const byDate = (a, b) => new Date(b.updated) - new Date(a.updated);
 PAGES.home = () => {
   const reg = S.region;
   const upcoming = EVENTS.filter(e => new Date(e.utc) > NOW).sort((a, b) => new Date(a.utc) - new Date(b.utc)).slice(0, 3);
-  const latest = RESOURCES.slice().sort(byDate).slice(0, 3);
+  const latest = RESOURCES.filter(r => !isPacedPub(r)).sort(byDate).slice(0, 3);
   const other = S.lang === 'ru' ? 'en' : 'ru';
   const regionTip = S.langAuto && !S.autoBannerOff ? `<div style="background:var(--teal-tint);border-bottom:1px solid var(--teal-line)"><div class="wrap row between" style="min-height:56px;padding-block:8px">
       <p class="small">${S.lang === 'ru' ? t('autoLangRu') : t('autoLangEn')} <strong>${esc(L(country(reg).en, country(reg).ru))}</strong>. <button class="btn btn-ghost" style="min-height:auto;padding:0" data-act="regionModal">${t('changeRegion')}</button></p>
@@ -1950,14 +1950,14 @@ FORMS.acSearch = f => { S.acq = f.querySelector('#acq').value; render(); };
 /* ---------- digest ---------- */
 PAGES.digest = () => {
   const d = S.digest;
-  const items = RESOURCES.filter(r => (d.type === 'all' || r.type === d.type) && (d.tag === 'any' || r.tags.includes(d.tag)));
+  const items = RESOURCES.filter(r => !isPacedPub(r) && (d.type === 'all' || r.type === d.type) && (d.tag === 'any' || r.tags.includes(d.tag)));
   const feat = items.find(r => r.featured); const rest = items.filter(r => r !== feat);
   const ru = d.sumLang === 'ru';
   return `<div class="wrap">
-    <div class="page-head"><div class="stack" style="--g:8px"><h1>${tn('digest')}</h1><p class="lede">${t('digestLedeLong')}</p></div>
+    <div class="page-head"><div class="stack" style="--g:8px"><h1>${tn('digest')}</h1><p class="lede">${t('digestLedeLong')}</p><p class="small">${L('Looking for guidelines and reports written by PACED?', 'Ищете руководства и отчёты PACED?')} <a href="#pubs">${tn('pubs')} →</a></p></div>
       <div class="row" role="group" aria-label="Summary language" style="--g:8px"><span class="small muted">Summaries in</span><div class="seg"><button aria-pressed="${!ru}" data-act="sumLang" data-arg="en">EN</button><button lang="ru" aria-pressed="${ru}" data-act="sumLang" data-arg="ru">RU</button></div></div></div>
     <div class="row" style="--g:8px;margin-bottom:24px">
-      ${[['all', 'All items'], ['guideline', 'Guidelines'], ['journal', 'Research'], ['case', 'Case studies'], ['news', 'Regional news'], ['article', 'Articles'], ['data', 'Open-data indicators']].map(([v, l]) => `<button class="chip" aria-pressed="${d.type === v}" data-act="dType" data-arg="${v}">${l}</button>`).join('')}
+      ${[['all', 'All items'], ['news', 'Regional news'], ['journal', 'Research'], ['case', 'Case studies']].filter(([v]) => v === 'all' || RESOURCES.some(r => !isPacedPub(r) && r.type === v)).map(([v, l]) => `<button class="chip" aria-pressed="${d.type === v}" data-act="dType" data-arg="${v}">${l}</button>`).join('')}
       <label class="row small muted" style="--g:8px;margin-left:8px;flex:1 1 240px;min-width:0;flex-wrap:nowrap" for="dtag">Tag<select id="dtag" class="select" style="flex:1;min-width:0" data-change="dTag"><option value="any">Any tag (EN ↔ RU)</option>${Object.entries(TAGS).map(([k, v]) => `<option value="${k}" ${d.tag === k ? 'selected' : ''}>${v[0]} ↔ ${v[1]}</option>`).join('')}</select></label>
       ${d.tag !== 'any' ? `<button class="pill" data-act="dTagClear">${TAGS[d.tag][0]} ↔ ${TAGS[d.tag][1]} ${I('x', 14)}</button>` : ''}
     </div>
@@ -1985,6 +1985,7 @@ Object.assign(ACT, {
 CHANGE.dTag = v => { S.digest.tag = v; render(); };
 
 /* ---------- PACED publications ---------- */
+const isPacedPub = r => /PACED/.test(r.src) && !/Regional news/.test(r.src);
 const PUB_EXTRA = [
   { id:'x1', type:'report', title:'PACED Annual Report 2025: Palliative Care Education in Eight Countries', ru:'Годовой отчёт PACED за 2025 год: обучение паллиативной помощи в восьми странах', src:'PACED Secretariat', updated:'30 Jun 2026', langs:['EN','RU'], lite:'420 KB', full:'6.8 MB', summary:'Courses delivered, practitioners trained and resources translated in 2025, with country pages and the plan for 2026 to 2027.', summaryRu:'Курсы, обученные специалисты и переведённые материалы за 2025 год, страницы по странам и план на 2026–2027 годы.' },
   { id:'x2', type:'brief', title:'Policy Brief: Access to Oral Morphine in Central Asia', ru:'Аналитическая записка: доступ к пероральному морфину в Центральной Азии', src:'PACED Policy Team', updated:'12 May 2026', langs:['EN','RU','KK','UZ'], lite:'210 KB', full:'1.9 MB', summary:'Five recommendations for ministries of health on prescribing rules, pharmacy stock and training, based on the PACED three-country review.', summaryRu:'Пять рекомендаций министерствам здравоохранения о правилах назначения, аптечных запасах и обучении по итогам обзора PACED.' }
@@ -1992,12 +1993,12 @@ const PUB_EXTRA = [
 const PUB_TYPES = [['all','All','Все'],['guideline','Guidelines','Руководства'],['report','Reports & policy briefs','Отчёты и записки'],['case','Field studies','Полевые исследования'],['article','Practical guides','Практические пособия']];
 PAGES.pubs = () => {
   S.pubType = S.pubType || 'all';
-  const all = RESOURCES.filter(r => /PACED/.test(r.src) && !/Regional news/.test(r.src)).concat(PUB_EXTRA).sort(byDate);
+  const all = RESOURCES.filter(isPacedPub).concat(PUB_EXTRA).sort(byDate);
   const list = all.filter(r => S.pubType === 'all' || r.type === S.pubType || (S.pubType === 'report' && r.type === 'brief'));
   const typeName = r => r.type === 'report' ? L('Report', 'Отчёт') : r.type === 'brief' ? L('Policy brief', 'Аналитическая записка') : TYPE_LABEL(r.type);
   return `<div class="wrap">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / ${tn('pubs')}</nav>
-    <div class="page-head"><div class="stack" style="--g:8px;max-width:72ch"><h1>${tn('pubs')}</h1><p class="lede">${t('pubsLede')}</p></div></div>
+    <div class="page-head"><div class="stack" style="--g:8px;max-width:72ch"><h1>${tn('pubs')}</h1><p class="lede">${t('pubsLede')}</p><p class="small">${L('For news and research from partners and international sources, see', 'Новости и исследования партнёров и международных источников —')} <a href="#digest">${tn('digest')} →</a></p></div></div>
     <div class="row" style="--g:8px;margin-bottom:24px">${PUB_TYPES.map(([v, en, ru]) => `<button class="chip" aria-pressed="${S.pubType === v}" data-act="pubType" data-arg="${v}">${esc(L(en, ru))}</button>`).join('')}</div>
     <section class="grid" style="--min:300px" aria-label="${tn('pubs')}">${list.map(r => { const yr = r.updated.slice(-4); const isArt = RESOURCES.includes(r); return `<article class="pubcard pub-${r.type}">
       <div class="cover"><span class="eyebrow" style="color:#B5D4FF">${esc(typeName(r))}</span><span class="yr">${yr}</span>${LOGO('#ffffff22', 28)}</div>
