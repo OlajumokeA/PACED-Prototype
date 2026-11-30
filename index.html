@@ -3001,7 +3001,7 @@ function adDraftRow(d) {
 const adSel = (id, label, k, opts, val, any) => `<label class="field" for="${id}">${label}<select id="${id}" class="select" data-change="adFsel" data-k="${k}">${any ? `<option value="">${any}</option>` : ''}${opts.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 const adErr = (on, msg) => on ? `<span class="err">${I('alert', 16)} ${msg}</span>` : '';
 function adPublishPage() {
-  const a = S.ad; const f = a.form; const e = a.formErr; const docs = a.drafts.filter(d => !adIsTr(d));
+  const a = S.ad; const f = a.form; const e = a.formErr; const docs = a.drafts.filter(d => !adIsTr(d) && d.id !== (a.justSaved || {}).publish);
   const kind = f.kind || 'new'; const mode = kind === 'new' ? (f.mode || 'host') : 'host'; const type = f.type || 'news';
   const fromItem = f.from ? adItem(f.from) : null; const wc = words(f.summary || '');
   const resOpts = RESOURCES.map(r => [r.id, r.title.slice(0, 70) + ' (' + r.version + ')']);
@@ -3038,16 +3038,17 @@ function adPublishPage() {
           ${f.photos ? `<label class="field" for="ad-consent" style="margin-left:32px">Consent record reference<input id="ad-consent" class="input" value="${esc(f.consent || '')}" placeholder="e.g. CONSENT-2026-014" data-input="adF" data-k="consent" aria-invalid="${!!e.consent}">${adErr(e.consent, 'Add the consent record, or remove the photos.')}</label>` : ''}
           ${mode === 'host' ? `<label class="check"><input type="checkbox" data-act="adFlag" data-arg="rights" ${f.rights ? 'checked' : ''} aria-invalid="${!!e.rights}">We are allowed to share this file on our website (licence or permission checked)</label>${adErr(e.rights, 'Confirm permission, or choose “link to the source” instead.')}` : ''}
         </fieldset>
-        <div class="row"><button class="btn btn-primary" type="submit">Save as draft</button>${Object.keys(f).length ? '<button class="btn btn-ghost" type="button" data-act="adClearForm">Clear the form</button>' : ''}</div>
-      </form></section>
+        ${adSendBlock('publish')}
+        <div class="row"><button class="btn btn-outline" type="submit">Save as draft</button><button class="btn btn-primary" type="button" data-act="adSaveSend" data-arg="publish">Save and send for approval</button>${Object.keys(f).length ? '<button class="btn btn-ghost" type="button" data-act="adClearForm">Clear the form</button>' : ''}</div>
+      </form>${adJustSaved('publish')}</section>
     <section class="stack" style="--g:12px" aria-labelledby="up2">
-      <div id="up2">${adH2(`2. Check and send for approval (${docs.length})`, 'Open each draft, check it, tick the box and send it to an editor. It only goes live when an editor approves it. Translations are on the Translations page.')}</div>
+      <div id="up2">${adH2(`2. Check and send for approval (${docs.length})`, 'Open each draft, check it, tick the box and send it to an editor. It only goes live when an editor approves it.')}</div>
       ${docs.length ? docs.map(adDraftRow).join('') : `<div class="panel empty"><p>No drafts waiting. Saved drafts appear here.</p></div>`}</section>
     ${a.published.length ? `<section class="panel pad stack" style="--g:10px">${adH2('Published recently')}<ul style="list-style:none;margin:0;padding:0" class="stack small">${a.published.map(p => `<li class="row between"><span>${I('check', 14)} ${esc(p.title)}${p.of && p.kind !== 'update' ? ` <span class="lang">${p.lang}</span>` : ''}</span><span class="row" style="--g:12px"><span class="xs muted">by ${esc(p.by)} · ${esc(p.when)}</span><a href="${p.type === 'events' && !p.of ? '#events' : '#article-' + (p.of || p.resId)}">View on website</a></span></li>`).join('')}</ul></section>` : ''}`;
 }
 function adTrPage() {
   const a = S.ad; const doc = RESOURCES.find(r => r.id === a.tr.doc) || RESOURCES[0];
-  const pend = a.drafts.filter(d => adIsTr(d)); const pendFor = c => pend.find(d => d.of === doc.id && d.lang === c);
+  const pend = a.drafts.filter(d => adIsTr(d) && d.id !== (a.justSaved || {}).translations && d.id !== (a.justSaved || {}).publish); const pendFor = c => pend.find(d => d.of === doc.id && d.lang === c);
   const docOpts = sel => RESOURCES.map(r => `<option value="${r.id}" ${sel === r.id ? 'selected' : ''}>${esc(r.title.slice(0, 70))}</option>`).join('');
   const out = r => r.outdated || [];
   return `<section class="stack" style="--g:12px" aria-labelledby="tr1">
@@ -3068,9 +3069,11 @@ function adTrPage() {
           <label class="field" for="tu-doc">Which document is this a translation of?<input id="tu-doc" class="input" value="${esc(a.trUp.ofText || '')}" placeholder="Type the title of the original document" data-input="adTuText" aria-invalid="${!!a.trErr.ofText}" autocomplete="off"><span class="hint">If it matches a document already on the website, the translation is linked to it.</span>${adErr(a.trErr.ofText, 'Type the title of the original document.')}</label>
           <label class="field" for="tu-lang">Language<select id="tu-lang" class="select" data-change="adTuSel" data-k="lang">${AD_LANGS.filter(l => l[0] !== 'EN').map(([c, n]) => `<option value="${c}" ${a.trUp.lang === c ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label class="field" for="tu-file">File<input id="tu-file" type="file" class="input" style="padding:10px" accept=".pdf,.doc,.docx" data-change="adTuFile" aria-invalid="${!!a.trErr.file}">${a.trUp.fileName ? `<span class="small" style="color:var(--teal-ink);font-weight:600">${I('check', 14)} Selected: ${esc(a.trUp.fileName)}</span>` : ''}${adErr(a.trErr.file, 'Choose a file to upload.')}</label>
-          <button class="btn btn-primary" style="align-self:flex-start" type="submit">Save as draft</button>
+          ${adSendBlock('translations')}
+          <div class="row"><button class="btn btn-outline" type="submit">Save as draft</button><button class="btn btn-primary" type="button" data-act="adSaveSend" data-arg="translations">Save and send for approval</button></div>
         </form></section>
     </div>
+    ${adJustSaved('translations')}
     <section class="panel pad stack" style="--g:10px" aria-labelledby="tr4">
       <div id="tr4">${adH2('Languages on the website', 'Translations are marked out of date when a newer version of the original is published.')}</div>
       <div class="tscroll"><table class="t"><thead><tr><th>Document</th><th>Version</th><th>On the website</th><th>Drafts waiting</th></tr></thead><tbody>
@@ -3233,11 +3236,11 @@ FORMS.adUpload = () => { const a = S.ad; const f = a.form; const e = {}; const k
   const doc = kind === 'update' ? RESOURCES.find(r => r.id === f.of) : kind === 'translation' ? adMatchDoc(f.ofText) : null;
   const d = Object.assign({}, f, { id: 'dr' + Date.now(), kind, mode, ofText: kind === 'translation' ? f.ofText.trim() : '', title: kind === 'new' ? f.title.trim() : doc ? doc.title : f.ofText.trim(), file: f.fileName || '', lang: kind === 'update' ? ((doc && doc.langs[0]) || 'EN') : (f.lang || (kind === 'translation' ? 'RU' : 'EN')), type: f.type || 'news', of: kind === 'new' ? null : doc ? doc.id : null, fromVer: doc ? doc.version : null, src: f.src || 'PACED', checked: false, how: f.from ? 'From the AI crawler' : 'Uploaded by the team', added: now() });
   a.drafts.push(d); a.form = {}; a.formErr = {}; render();
-  toast(kind === 'translation' ? 'Saved. Check it on the Translations page, then publish.' : 'Saved as a draft. Check it below and send it to an editor.'); };
+  };
 FORMS.adTrUpload = () => { const a = S.ad; const u = a.trUp; const e = {}; if (!(u.ofText || '').trim()) e.ofText = 1; if (!u.fileName) e.file = 1; a.trErr = e; if (Object.keys(e).length) { render(); return; }
   const doc = adMatchDoc(u.ofText);
   a.drafts.push({ id: 'dr' + Date.now(), kind: 'translation', ofText: u.ofText.trim(), title: doc ? doc.title : u.ofText.trim(), file: u.fileName, size: '', lang: u.lang, type: 'guidelines', of: doc ? doc.id : null, fromVer: doc ? doc.version : null, summary: '', checked: false, how: 'Uploaded by the team', added: now() });
-  a.trUp = { lang: u.lang }; render(); toast(`${adLang(u.lang)} translation saved. Check it above, then publish.`); };
+  a.trUp = { lang: u.lang }; render(); };
 FORMS.adAdhoc = () => { const a = S.ad; const h = a.adhoc; if (!/^https:\/\//.test(h.url || '')) { h.err = 1; render(); $('#ah-url') && $('#ah-url').focus(); return; } h.err = 0;
   const what = { summary: 'Summary and link', table: 'Tables of figures', events: 'Events' }[h.what || 'summary']; const freq = h.freq || 'Once'; const url = h.url.replace(/^https:\/\//, '');
   if (freq !== 'Once') { a.pages.unshift({ id: 'p' + Date.now(), url, what, freq }); a.adhoc = {}; render(); toast(`Saved. This page will be checked ${freq === 'Daily' ? 'every day' : 'once a week'}.`); return; }
@@ -3474,12 +3477,52 @@ INPUT.adSendNote = (v, el) => { adDraft(el.dataset.id).sendNote = v; };
 CHANGE.adRole = (v, el) => { const u = adUser(el.dataset.id); const old = u.role;
   if (old === 'admin' && v !== 'admin' && S.ad.users.filter(x => x.role === 'admin' && x.status === 'Active').length < 2) { render(); toast('There must always be at least one administrator.'); return; }
   u.role = v; adLogAdd(`Changed ${u.name} from ${adRoleName(old)} to ${adRoleName(v)}`); render(); toast(`${u.name} is now ${adRoleName(v) === 'Administrator' ? 'an' : 'a'} ${adRoleName(v)}.`); };
-{ const up = FORMS.adUpload; FORMS.adUpload = f => { const n = S.ad.drafts.length; up(f); if (S.ad.drafts.length > n) { const d = S.ad.drafts[S.ad.drafts.length - 1]; const me = adMe();
-    d.status = 'draft'; d.owner = me.id; d.how = d.how === 'Uploaded by the team' ? 'Uploaded by ' + me.name : d.how; d.hist = [[now(), `${me.name} saved it as a draft`]]; adLogAdd('Saved a draft', d.title); render(); } }; }
-{ const up = FORMS.adTrUpload; FORMS.adTrUpload = f => { const n = S.ad.drafts.length; up(f); if (S.ad.drafts.length > n) { const d = S.ad.drafts[S.ad.drafts.length - 1]; const me = adMe();
-    d.status = 'draft'; d.how = 'Uploaded by ' + me.name; d.hist = [[now(), `${me.name} uploaded a ${adLang(d.lang)} translation`]]; adLogAdd(`Uploaded a ${adLang(d.lang)} translation`, d.title); render(); } }; }
+const adFS = pg => pg === 'translations' ? S.ad.trUp : S.ad.form;
+function adSendBlock(pg) {
+  const a = S.ad; const st = adFS(pg); const e = (pg === 'translations' ? a.trErr : a.formErr) || {}; const me = adMe();
+  const eds = a.users.filter(u => AD_RANK[u.role] >= 2 && u.status === 'Active');
+  const isTr = pg === 'translations' || st.kind === 'translation';
+  const lang = adLang(st.lang || (isTr ? 'RU' : 'EN'));
+  return `<fieldset class="panel pad stack" style="--g:12px;margin:0;background:var(--surface-2)"><legend style="font-weight:600;padding:0 4px">Send it for approval now (optional)</legend>
+    <p class="small muted" style="margin:0">Fill this in and press “Save and send for approval”. Or just save it as a draft and send it later from this page.</p>
+    <label class="check"><input type="checkbox" data-act="adFormChk" data-arg="${pg}" ${st.chk ? 'checked' : ''} aria-invalid="${!!e.chk}">${isTr ? `I read ${lang} and I have checked this translation` : 'I have checked this document, its summary and the Russian version'}</label>${adErr(e.chk, 'Tick the box to confirm you have checked it.')}
+    <div class="fgrid" style="align-items:end"><label class="field" for="${pg}-appr">Editor who approves it<select id="${pg}-appr" class="select" data-change="adFormAppr" data-k="${pg}" aria-invalid="${!!e.appr}"><option value="">Choose an editor</option>${eds.map(u => `<option value="${u.id}" ${st.appr === u.id ? 'selected' : ''}>${u.id === me.id ? 'Me (' + esc(u.name) + ')' : esc(u.name)} · ${adRoleName(u.role)}</option>`).join('')}</select>${adErr(e.appr, 'Choose an editor.')}</label>
+      <label class="field" for="${pg}-note">Note for the editor (optional)<input id="${pg}-note" class="input" value="${esc(st.note || '')}" data-input="adFormNote" data-k="${pg}"></label></div></fieldset>`;
+}
+function adJustSaved(pg) {
+  const id = (S.ad.justSaved || {})[pg]; if (!id) return ''; const d = adDraft(id);
+  if (d) return `<div class="stack" style="--g:8px" id="just-saved-${pg}"><div class="row between"><span class="eyebrow">Just saved</span><button class="btn btn-ghost" style="min-height:32px" data-act="adJustClear" data-arg="${pg}">Upload another</button></div>${adDraftRow(d)}</div>`;
+  const p = S.ad.published.find(x => x.id === id);
+  return p ? `<p class="note" id="just-saved-${pg}" style="margin:0;border-color:var(--teal)">${I('check', 20)}<span><strong>Published:</strong> ${esc(p.title)}${adIsTr(p) ? ' (' + adLang(p.lang) + ')' : ''}. <button class="btn btn-ghost" style="min-height:auto;padding:0" data-act="adJustClear" data-arg="${pg}">Upload another</button></span></p>` : '';
+}
+function adSaveFlow(pg, base, f) {
+  const a = S.ad; const send = a.sendIntent === pg; a.sendIntent = null;
+  const st = adFS(pg); const keep = { chk: !!st.chk, appr: st.appr || '', note: st.note || '' };
+  if (send) { const e = {}; if (!keep.chk) e.chk = 1; if (!keep.appr) e.appr = 1;
+    if (Object.keys(e).length) { if (pg === 'translations') a.trErr = e; else a.formErr = e; render(); const el = $('[aria-invalid="true"]'); el && el.focus(); return; } }
+  const n = a.drafts.length; base(f); if (a.drafts.length <= n) return;
+  const d = a.drafts[a.drafts.length - 1]; const me = adMe();
+  d.status = 'draft'; d.owner = me.id; if (d.how === 'Uploaded by the team') d.how = 'Uploaded by ' + me.name;
+  d.hist = [[now(), adIsTr(d) ? `${me.name} uploaded a ${adLang(d.lang)} translation` : `${me.name} saved it as a draft`]];
+  adLogAdd(adIsTr(d) ? `Uploaded a ${adLang(d.lang)} translation` : 'Saved a draft', d.title);
+  d.checked = keep.chk; d.approver = keep.appr; d.sendNote = keep.note;
+  a.justSaved = a.justSaved || {}; a.justSaved[pg] = d.id;
+  if (send) ACT.adSend(d.id); else { render(); toast('Saved as a draft. You can check it and send it for approval right below.'); }
+  setTimeout(() => { const j = $('#just-saved-' + pg); j && j.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 80);
+}
+{ const up = FORMS.adUpload; FORMS.adUpload = f => adSaveFlow('publish', up, f); }
+{ const up = FORMS.adTrUpload; FORMS.adTrUpload = f => adSaveFlow('translations', up, f); }
+Object.assign(ACT, {
+  adSaveSend(pg) { S.ad.sendIntent = pg; const f = $(`form[data-form="${pg === 'translations' ? 'adTrUpload' : 'adUpload'}"]`); f && f.requestSubmit(); },
+  adFormChk(pg, el) { adFS(pg).chk = el.checked; const e = pg === 'translations' ? S.ad.trErr : S.ad.formErr; if (e && e.chk) { delete e.chk; render(); } },
+  adJustClear(pg) { if (S.ad.justSaved) delete S.ad.justSaved[pg]; render(); }
+});
+CHANGE.adFormAppr = (v, el) => { const pg = el.dataset.k; adFS(pg).appr = v; const e = pg === 'translations' ? S.ad.trErr : S.ad.formErr; if (e && e.appr) { delete e.appr; render(); } };
+INPUT.adFormNote = (v, el) => { adFS(el.dataset.k).note = v; };
 { const tr = ACT.adTranslate; ACT.adTranslate = (...x) => { const n = S.ad.drafts.length; tr(...x); const me = adMe();
     setTimeout(() => { S.ad.drafts.slice(n).forEach(d => { d.status = 'draft'; d.hist = [[now(), `${me.name} created an AI translation draft (${adLang(d.lang)}) of ${d.fromVer || 'the current version'}`]]; adLogAdd(`Created an AI translation draft (${adLang(d.lang)})`, d.title); }); render(); }, 1500); }; }
+CHANGE.adTuSel = (v, el) => { S.ad.trUp[el.dataset.k] = v; render(); };
+{ const fsel = CHANGE.adFsel; CHANGE.adFsel = (v, el) => { fsel(v, el); if (el.dataset.k === 'lang') render(); }; }
 
 /* ---------- boot ---------- */
 parseHash();
