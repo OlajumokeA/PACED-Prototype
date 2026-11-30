@@ -2391,7 +2391,7 @@ const SRC = { news: ['AI-scraped news', 'b-updated'], event: ['AI-scraped event'
 const ASECS = [['overview', 'Overview'], ['moderation', 'Moderation queue'], ['ingestion', 'AI crawler & ingestion'], ['translations', 'Documents & translations'], ['analytics', 'Analytics'], ['content', 'Content library'], ['releases', 'Releases'], ['users', 'Users & roles'], ['settings', 'Settings']];
 function spark(vals, w = 96, h = 32) { const mx = Math.max(...vals), mn = Math.min(...vals); return vals.map((v, i) => (i * w / (vals.length - 1)).toFixed(1) + ',' + (h - 4 - (v - mn) / (mx - mn || 1) * (h - 8)).toFixed(1)).join(' '); }
 function kpis() {
-  const q = S.admin.queue.length;
+  const q = S.ad ? S.ad.items.filter(x => x.decision === 'todo').length + S.ad.drafts.length : S.admin.queue.length;
   return `<section class="kpis" aria-label="Key metrics">${[
     ['Total resource downloads', '42,847', '+8.2% vs prior 30 days', [30, 32, 31, 35, 34, 38, 40, 39, 43, 45]],
     ['Active users', '3,912', '+5.4%', [22, 24, 23, 25, 27, 26, 28, 29, 31, 30]],
@@ -2407,7 +2407,7 @@ function downloadsChart() {
 function usersTable() {
   return `<section class="panel pad stack" aria-labelledby="au-t"><div class="row between"><h2 id="au-t" style="font-family:var(--sans);font-size:1.0625rem">Active users by country</h2><span class="small muted">3,912 in 30 days</span></div>
     <div class="tscroll"><table class="t"><thead><tr><th>Country</th><th style="text-align:right">Users</th><th style="text-align:right">vs prior</th><th style="padding-left:16px">Main language</th></tr></thead><tbody>
-    ${[['Uzbekistan', 812, '+9%', 'Russian, Uzbek'], ['Kazakhstan', 704, '+6%', 'Russian'], ['Armenia', 566, '+4%', 'Russian, English'], ['Georgia', 498, '+7%', 'English, Russian'], ['Kyrgyzstan', 377, '+3%', 'Russian'], ['Other 5 countries', 955, '+4%', 'Russian']].map(r => `<tr><td>${r[0]}</td><td class="num" style="text-align:right">${r[1]}</td><td style="text-align:right;color:var(--teal-ink);font-weight:600">${r[2]}</td><td style="padding-left:16px" class="muted">${r[3]}</td></tr>`).join('')}</tbody></table></div></section>`;
+    ${[['Uzbekistan', 812, '+9%', 'Russian, Uzbek'], ['Kazakhstan', 704, '+6%', 'Russian'], ['Armenia', 566, '+4%', 'Russian, English'], ['Georgia', 498, '+7%', 'English, Russian'], ['Kyrgyzstan', 377, '+3%', 'Russian'], ['Other 3 countries', 955, '+4%', 'Russian']].map(r => `<tr><td>${r[0]}</td><td class="num" style="text-align:right">${r[1]}</td><td style="text-align:right;color:var(--teal-ink);font-weight:600">${r[2]}</td><td style="padding-left:16px" class="muted">${r[3]}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 function retentionChart() {
   const ret = [41, 43, 42, 45, 47, 46, 49, 51, 50, 53, 55, 54]; const eng = [21, 22, 22, 23, 24, 24, 25, 26, 27, 28, 28, 29];
@@ -2857,6 +2857,622 @@ FORMS.stgSubmit = () => {
   else { x.status = 'awaiting'; x.history.push([now(), 'Sent to Dr A. Karimova for approval']); render(); toast('Sent for approval. Dr A. Karimova has been emailed.'); }
 };
 FORMS.stgSettings = f => { S.stg.recipients = f.querySelector('#ds-to').value || S.stg.recipients; S.stg.freq = f.querySelector('#ds-freq').value; S.stg.attach = f.querySelector('#ds-attach').checked; closeModal(); toast('Digest settings saved'); };
+/* ---------- admin v2: simplified console (AI crawler -> review -> upload & publish -> translations) ---------- */
+const AD_LANGS = [['EN', 'English'], ['RU', 'Russian'], ['HY', 'Armenian'], ['KA', 'Georgian'], ['KK', 'Kazakh'], ['KY', 'Kyrgyz'], ['UZ', 'Uzbek'], ['LV', 'Latvian'], ['RO', 'Romanian'], ['SR', 'Serbian']];
+const AD_TYPES = [['news', 'News'], ['events', 'Event'], ['cases', 'Case study'], ['research', 'Research'], ['guidelines', 'Guideline'], ['data', 'Open data']];
+const adType = id => (AD_TYPES.find(t => t[0] === id) || [id, id])[1];
+const adLang = c => (AD_LANGS.find(l => l[0] === c) || [c, c])[1];
+const AD_SECS = [
+  ['home', 'Home', 'What needs your attention'],
+  ['review', 'New items to review', 'What the AI crawler found'],
+  ['publish', 'Upload & publish', 'Add documents to the website'],
+  ['translations', 'Translations', 'Other languages, checked first'],
+  ['crawler', 'AI crawler', 'Websites, schedule and email'],
+  ['analytics', 'Analytics', 'How the website is used']
+];
+const AD_INTRO = {
+  home: 'Start here. This page shows what is waiting for you and when the AI crawler runs next.',
+  review: 'The AI crawler checks our partner websites and lists what it finds here, in the shared spreadsheet and in an email to the team. Read each summary, open the link, and decide whether it belongs on the website.',
+  publish: 'Upload a document, check it, then publish it. Nothing appears on the website until someone on the team presses Publish.',
+  translations: 'Make a document available in other languages. Create a draft with AI translation, or upload a translation you already have. Someone who reads the language checks every translation before it is published.',
+  crawler: 'Choose which partner websites the AI crawler checks, how often it runs and who receives the email. You can also run it now.',
+  analytics: 'How people use the website: downloads, visitors, languages and searches.'
+};
+const adMk = o => Object.assign({ decision: 'todo' }, o);
+S.ad = {
+  sec: 'home', tab: 'todo', open: {}, running: false, lastRun: '24 Sep 2026, 06:30',
+  schedule: { freq: 'Weekly', day: 'Monday', time: '06:30' },
+  emailTo: 'editorial@[paced-domain]', attach: true,
+  collect: { news: true, events: true, cases: true, research: true, guidelines: true, data: true },
+  form: {}, formErr: {}, tr: { doc: 'r1', langs: {} }, trBusy: false, trUp: { doc: 'r1', lang: 'RU' }, trErr: {},
+  items: [
+    adMk({ id: 'c1', pub: '22 Sep 2026', found: '24 Sep, 06:30', src: 'WHO', link: 'https://www.who.int/publications', file: 'who-primary-care-palliative-brief.pdf', size: '2.1 MB', type: 'guidelines',
+      title: 'Technical brief: integrating palliative care into primary health care',
+      summary: 'This WHO technical brief explains how primary health care teams can deliver basic palliative care close to where patients live, instead of relying only on specialist hospital services. It recommends that every district names a palliative care lead and that nurses and family doctors complete a short core training package covering pain and symptom assessment, communication with patients and families, and advance care planning. The brief sets out a simple three-step model: identify patients with palliative needs early using a screening checklist, manage common symptoms such as pain, breathlessness and nausea in the clinic or at home, and refer complex cases to specialist teams. It stresses the need for a shared care record between clinic, hospital and home visits so that families do not have to repeat their story. Annex 2 lists essential medicines for primary care, including immediate-release oral morphine, and explains how national regulators can make prescribing safer and simpler. Annex 3 offers a planning checklist for areas where specialist teams are scarce, with staffing ratios and supervision arrangements. The authors note that most countries in the WHO European Region still lack guidance at primary care level, which makes the brief relevant to PACED’s focus countries.' }),
+    adMk({ id: 'c2', pub: '18 Sep 2026', found: '24 Sep, 06:30', src: 'EAPC', link: 'https://eapcnet.eu', file: 'eapc-nurse-competencies-2026.pdf', size: '1.4 MB', type: 'research',
+      title: 'White paper: core competencies for palliative care nurses, 2026 revision',
+      summary: 'This EAPC white paper updates the core competencies expected of nurses who care for people with serious illness. The 2026 revision groups competencies into six areas: symptom assessment and management, communication, ethical and legal practice, support for families and carers, teamwork across settings, and nurses’ own resilience and self-care. Each area is described at three levels: what every registered nurse should be able to do, what nurses working regularly in palliative care should add, and what specialist nurses and nurse leaders are expected to deliver. New in this edition are competencies for remote and home-based care, including telephone triage and video consultations, and for working through interpreters with patients who speak a different language. The paper also covers record-keeping for controlled medicines and recognising when a patient is in the last days of life. The authors recommend that nursing schools use the framework to design curricula and that employers use it to plan staff development and appraisal. A self-assessment tool in the appendix lets individual nurses rate themselves against each competency. The framework was developed through a consensus process with nurses from 28 European countries, including Latvia, Moldova and Serbia.' }),
+    adMk({ id: 'c3', pub: '15 Sep 2026', found: '24 Sep, 06:30', src: 'ICPCN', link: 'https://www.icpcn.org', file: 'icpcn-central-asia-children.pdf', size: '3.3 MB', type: 'cases',
+      title: 'Children’s palliative care in Central Asia: a situational analysis',
+      summary: 'This ICPCN report looks at how children with life-limiting conditions are cared for in five Central Asian countries. It draws on interviews with 64 parents, nurses, doctors and ministry officials, and on a review of national policies. The main finding is that most children are cared for at home by their families, often mothers, with little professional support. Specialist paediatric palliative care is mostly limited to capital cities, and home-visit services are rare outside them. The report highlights three gaps. First, child-appropriate pain medicines, such as oral morphine solution in low strengths, are often unavailable, so doses are improvised from adult tablets. Second, few doctors and nurses are trained to assess pain in babies and children who cannot describe it. Third, there is almost no respite care, so parents rarely get a break. The authors recommend home-visit teams linked to regional children’s hospitals, a short national training course for paediatric staff, adding child formulations to essential medicines lists, and peer-support groups for parents. Case examples from Kazakhstan and Uzbekistan show what a small team can achieve with modest funding. The report is in English with a Russian executive summary.' }),
+    adMk({ id: 'c4', pub: '23 Sep 2026', found: '24 Sep, 06:30', src: 'UN News', link: 'https://news.un.org', file: null, size: null, type: 'news',
+      title: 'Access to pain relief remains unequal, new report finds',
+      summary: 'A new report covered by UN News finds that access to pain relief remains deeply unequal around the world. According to the report, around 80 percent of the world’s medical morphine is used in a small number of high-income countries, while many patients in low- and middle-income countries die in pain that could be treated cheaply. The report estimates that more than 60 million people need palliative care each year, but only about one in ten receives it. It points to three main barriers: overly strict laws and prescribing rules that make doctors afraid to prescribe opioids, weak supply chains that leave pharmacies without stock, and a lack of training for health workers. The report calls on governments to review their rules on controlled medicines against WHO guidance, to include oral morphine in essential medicines lists and keep it in stock, and to train primary care staff to assess and treat pain. It also urges donors to fund palliative care as part of universal health coverage. Several Central Asian and Eastern European countries are mentioned as having made progress since 2020, including simpler prescription forms and more pharmacies licensed to dispense opioids, but coverage in rural areas remains low.' }),
+    adMk({ id: 'c5', pub: '20 Sep 2026', found: '24 Sep, 06:30', src: 'WHO Global Health Observatory', link: 'https://www.who.int/data/gho', file: 'gho-opioid-consumption-2025.xlsx', size: '96 KB', type: 'data',
+      title: 'Opioid analgesic consumption per person, 2025 data release',
+      summary: 'This WHO Global Health Observatory data release updates the indicator on consumption of opioid medicines for pain relief, measured in milligrams of morphine equivalent per person, for the year 2025. The indicator is widely used as a rough measure of how well a country’s health system can treat moderate and severe pain. The new figures cover 194 countries and include notes on data sources and methods for each one. For PACED’s eight focus countries, consumption remains well below the European regional average. The largest increases since the previous release were in Georgia and Kazakhstan, which both simplified prescribing rules in recent years. Consumption in Kyrgyzstan and Uzbekistan rose slightly, while figures for Armenia, Latvia, Moldova and Serbia were broadly unchanged. WHO cautions that the indicator measures the quantities distributed, not whether individual patients received enough pain relief, and that changes from one year to the next can reflect stockpiling or late reporting. The spreadsheet includes a country table, a regional comparison and figures back to 2010. The data could be used on PACED’s open-data page and to support conversations with ministries of health, alongside the report on barriers to opioid access already in the Knowledge Hub.' }),
+    adMk({ id: 'c6', pub: '17 Sep 2026', found: 'Mon 21 Sep, 06:30', src: 'IAHPC', link: 'https://hospicecare.com', file: 'iahpc-essential-practices.pdf', size: '820 KB', type: 'guidelines', decision: 'kept',
+      title: 'Essential practices in palliative care: updated list',
+      summary: 'The International Association for Hospice and Palliative Care has updated its list of essential practices in palliative care for primary care workers. The list sets out what every doctor, nurse and community health worker at primary level should be able to do, wherever they work. Practices are grouped into four areas. The first is identifying people with palliative care needs and assessing their physical, psychological, social and spiritual problems. The second is controlling common symptoms, including pain, breathlessness, nausea, constipation and delirium, with clear first-line treatments using medicines from the WHO essential list. The third is communication: sharing difficult news, discussing goals of care and involving families in decisions. The fourth is planning care for the last days of life, including recognising dying, stopping treatments that no longer help and supporting families after a death. Each practice links to a short free training resource. The 2026 update adds practices on caring for people at home, working with community volunteers and protecting carers from burnout. IAHPC developed the list with clinicians from 45 countries and suggests ministries use it to set minimum standards for primary care. It is short enough to print as a two-page reference for clinics.' })
+  ],
+  drafts: [], published: [], adhoc: {}, ruBusy: false, pages: [{ id: 'p1', url: '[ministry-of-health-site]/news', what: 'Summary and link', freq: 'Weekly' }]
+};
+S.ad.drafts.push({ id: 'dr1', kind: 'new', mode: 'host', rights: true, country: '', ru: 'Основные практики паллиативной помощи: обновлённый перечень', from: 'c6', title: 'Essential practices in palliative care: updated list', file: 'iahpc-essential-practices.pdf', size: '820 KB', lang: 'EN', type: 'guidelines', of: null, link: 'https://hospicecare.com', src: 'IAHPC', summary: S.ad.items[5].summary, checked: false, how: 'From the AI crawler', added: 'Mon 21 Sep, 10:40' });
+S.ad.drafts.push({ id: 'dr2', kind: 'translation', fromVer: 'v3', title: 'Cancer Pain Management: 2026 Regional Consensus Update', file: 'cancer-pain-consensus-2026-ky.pdf', size: '4.1 MB', lang: 'KY', type: 'guidelines', of: 'r1', summary: '', checked: false, how: 'AI translation', added: 'Tue 22 Sep, 09:15' });
+{ const pr = RESOURCES.find(r => /Self-Report/.test(r.title)) || RESOURCES[0]; S.ad.drafts.push({ id: 'dr3', kind: 'translation', title: pr.title, of: pr.id, fromVer: pr.version, file: 'pain-assessment-scales-georgian.pdf', size: '2.1 MB', lang: 'KA', type: 'guidelines', summary: '', checked: false, how: 'Uploaded by a partner (PACED Georgia)', added: 'Wed 23 Sep, 14:05' }); }
+{ const g = S.admin.sources.find(s => s.id === 's6'); if (g) g.err = 'Could not be checked: the website did not respond. Team emailed.'; }
+const adItem = id => S.ad.items.find(x => x.id === id);
+const adDraft = id => S.ad.drafts.find(x => x.id === id);
+const adH2 = (t, sub) => `<div class="stack" style="--g:2px"><h2 style="font-family:var(--sans);font-size:1.1875rem">${t}</h2>${sub ? `<span class="small muted">${sub}</span>` : ''}</div>`;
+function adNext() { const s = S.ad.schedule; return s.freq === 'Daily' ? 'every day at ' + s.time : s.freq === 'Weekly' ? 'every ' + s.day + ' at ' + s.time : 'only when you press Run crawler now'; }
+function adStrip() {
+  const a = S.ad; const n = S.admin.sources.filter(s => s.on).length;
+  return `<section class="panel pad row between" style="--g:16px;align-items:center" aria-label="AI crawler status"><div class="stack" style="--g:4px"><strong class="row" style="--g:8px"><span style="color:var(--teal)">${I('sparkle', 18)}</span>AI crawler</strong><span class="small muted">Checks ${n} partner websites, ${adNext()}. Last run: ${esc(a.lastRun)}.</span>${S.admin.sources.some(s => s.on && s.err) ? `<span class="small" style="font-weight:600">${I('alert', 14)} ${S.admin.sources.filter(s => s.on && s.err).length} website could not be checked. <button class="btn btn-ghost" style="min-height:auto;padding:0" data-act="adSec" data-arg="crawler">See AI crawler</button></span>` : ''}</div>
+    <button class="btn btn-primary" data-act="adRun" ${a.running ? 'disabled' : ''}>${a.running ? '<span class="spin"></span> Running…' : 'Run crawler now'}</button></section>`;
+}
+function adHome() {
+  const a = S.ad; const me = adMe();
+  const todo = a.items.filter(x => x.decision === 'todo').length;
+  const docs = a.drafts.filter(d => (!d.of || d.kind === 'update') && adNorm(d).status !== 'waiting').length;
+  const trs = a.drafts.filter(d => d.of && d.kind !== 'update' && adNorm(d).status !== 'waiting').length;
+  const mine = a.drafts.filter(d => adNorm(d).status === 'waiting' && d.approver === me.id).length;
+  const card = (n, title, text, btn, sec) => `<article class="panel pad stack" style="--g:8px"><span class="num" style="font-size:2.5rem;font-weight:700;line-height:1;color:${n ? 'var(--primary)' : 'var(--muted)'}">${n}</span><h2 style="font-family:var(--sans);font-size:1.0625rem">${title}</h2><p class="small muted">${text}</p><button class="btn ${n ? 'btn-primary' : 'btn-outline'}" style="align-self:flex-start;margin-top:auto" data-act="adSec" data-arg="${sec}">${btn}</button></article>`;
+  return `<p class="small" style="margin:0">Signed in as <strong>${esc(me.name)}</strong> · ${adRoleName(me.role)}. ${adRoleDesc(me.role)}</p>
+    <div class="grid" style="--min:220px;gap:16px">
+      ${can('publish') ? card(mine, 'Waiting for your approval', 'Checked by the team and sent to you. Nothing goes live until you approve it.', 'Review and approve', 'publish') : ''}
+      ${card(todo, 'New items to review', 'Found by the AI crawler. Decide which ones belong on the website.', 'Review items', 'review')}
+      ${card(docs, 'Drafts to check and send', 'Uploaded documents to check and send to an editor.', 'Go to Upload & publish', 'publish')}
+      ${card(trs, 'Translations to check', 'Draft translations waiting for someone who reads the language.', 'Go to Translations', 'translations')}
+    </div>
+    ${adStrip()}
+    <section class="panel pad stack" style="--g:14px">${adH2('How it works')}
+      <ol class="grid" style="--min:180px;gap:12px;list-style:none;margin:0;padding:0">${[
+        ['The crawler searches', 'On a schedule, or when you press Run, it checks our partner websites for news, events, case studies, research and guidelines.'],
+        ['The team gets an email', 'New finds go into a shared spreadsheet, each with a link and a summary of about 200 words.'],
+        ['You review and upload', 'Read the summary and decide. If it belongs on the website, upload it, add the tags and the Russian version.'],
+        ['You send it to an editor', 'Tick that you have checked it and send it to an editor for approval. You can choose yourself if you are an editor.'],
+        ['The editor approves', 'The editor confirms and it goes live. Every step is recorded in the activity log.']
+      ].map(([h, p], i) => `<li class="stack" style="--g:6px"><span aria-hidden="true" style="width:32px;height:32px;border-radius:50%;background:var(--blue-tint);color:var(--blue-ink);display:flex;align-items:center;justify-content:center;font-weight:700">${i + 1}</span><strong>${h}</strong><span class="small muted">${p}</span></li>`).join('')}</ol></section>`;
+}
+
+function adReview() {
+  const a = S.ad; const tabs = [['todo', 'To review'], ['kept', 'Added to website'], ['skip', 'Not needed']];
+  const list = a.items.filter(x => x.decision === a.tab);
+  return `${adStrip()}
+    <div class="row" style="--g:10px"><button class="btn btn-outline" data-act="adSheet">Open the spreadsheet</button><button class="btn btn-outline" data-act="adEmail">${I('mail', 16)} See the latest email</button></div>
+    <div class="subtabs" role="tablist" aria-label="Show">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${a.tab === k}" data-act="adTab" data-arg="${k}">${l} (${a.items.filter(x => x.decision === k).length})</button>`).join('')}</div>
+    ${list.length ? `<div class="stack" style="--g:14px">${list.map(x => { const open = a.open[x.id]; const wc = words(x.summary);
+      return `<article class="panel pad stack" style="--g:10px">
+        <div class="row between"><span class="row" style="--g:8px"><span class="badge b-updated">${adType(x.type)}</span><span class="small muted">Published by ${esc(x.src)} on ${esc(x.pub)} · found ${esc(x.found)}</span></span><span class="xs muted">Summary: ${wc} words</span></div>
+        <h3 style="font-family:var(--sans);font-size:1.0625rem">${esc(x.title)}</h3>
+        <p class="small" style="max-width:78ch;line-height:1.65">${esc(open ? x.summary : x.summary.slice(0, 280) + '…')}</p>
+        <button class="btn btn-ghost" style="align-self:flex-start;min-height:32px;padding:0" data-act="adMore" data-arg="${x.id}" aria-expanded="${!!open}">${open ? 'Show less' : 'Read the full summary'}</button>
+        <div class="row" style="--g:8px">
+          <a class="btn btn-outline" href="${x.link}" target="_blank" rel="noopener">Open the source page ${I('ext', 14)}</a>
+          ${x.file ? `<button class="btn btn-outline" data-act="adDl" data-arg="${x.id}">${I('download', 16)} Download (${x.size})</button>` : `<span class="xs muted">Web page only, no file to download</span>`}
+          ${x.decision === 'todo' ? `<button class="btn btn-primary" data-act="adKeep" data-arg="${x.id}">Add to website</button><button class="btn btn-ghost" data-act="adSkip" data-arg="${x.id}">Not needed</button>`
+            : x.decision === 'kept' ? `<span class="small" style="color:var(--teal-ink);font-weight:600">${I('check', 14)} Sent to Upload & publish</span>`
+            : `<button class="btn btn-ghost" data-act="adUndo" data-arg="${x.id}">Move back to review</button>`}
+        </div></article>`; }).join('')}</div>`
+      : `<div class="panel empty"><p style="font-weight:600;color:var(--ink)">${a.tab === 'todo' ? 'All caught up. Nothing new to review.' : 'Nothing here yet.'}</p>${a.tab === 'todo' ? '<p class="small">Run the crawler to check the partner websites again.</p>' : ''}</div>`}`;
+}
+function adDraftRow(d) {
+  adNorm(d); const me = adMe();
+  const r = d.of ? RESOURCES.find(x => x.id === d.of) : null; const partner = /partner/i.test(d.how || '');
+  const label = d.kind === 'update' ? 'New version' : r ? adLang(d.lang) + ' translation' : adType(d.type);
+  const checkTxt = r && d.kind !== 'update' ? `I read ${adLang(d.lang)} and I have checked this translation` : d.mode === 'link' ? 'I have checked the link, the summary and the Russian version' : 'I have checked the document, the summary and the Russian version';
+  const st = { draft: ['Draft', 'b-neutral'], waiting: ['Waiting for approval', 'b-updated'], changes: ['Changes requested', 'b-outline'] }[d.status];
+  const openBtn = d.mode === 'link' ? `<a class="btn btn-outline" href="${esc(d.link)}" target="_blank" rel="noopener">Open the link ${I('ext', 14)}</a>` : `<button class="btn btn-outline" data-act="adDlDraft" data-arg="${d.id}">${I('download', 16)} Download to check</button>`;
+  const editors = S.ad.users.filter(u => AD_RANK[u.role] >= 2 && u.status === 'Active');
+  let actions;
+  if (d.status === 'waiting') {
+    const ap = adUser(d.approver); const mine = d.approver === me.id;
+    actions = `<p class="small" style="margin:0">${I('clock', 14)} Sent to <strong>${esc(ap.name)}</strong> for approval by ${esc(adUser(d.sentBy).name)}${d.sendNote ? `: “${esc(d.sendNote)}”` : ''}${mine ? ' · <strong>waiting for you</strong>' : ''}</p>
+      <div class="row" style="--g:8px">${openBtn}${can('publish') ? `<button class="btn btn-teal" data-act="adApproveOpen" data-arg="${d.id}">Review and approve…</button><button class="btn btn-outline" data-act="adBackOpen" data-arg="${d.id}">Send back</button>` : `<span class="small muted">${I('lock', 14)} Only editors can approve and publish.</span>`}</div>`;
+  } else {
+    actions = `${d.status === 'changes' ? `<p class="note" style="margin:0">${I('alert', 20)}<span><strong>Sent back by ${esc(adUser(d.backBy).name)}:</strong> ${esc(d.backNote)}</span></p>` : ''}
+      <label class="check"><input type="checkbox" data-act="adCheck" data-arg="${d.id}" ${d.checked ? 'checked' : ''}>${checkTxt}</label>
+      <div class="fgrid" style="align-items:end">
+        <label class="field" for="ap-${d.id}">Send to an editor for approval<select id="ap-${d.id}" class="select" data-change="adApprover" data-id="${d.id}"><option value="">Choose an editor</option>${editors.map(u => `<option value="${u.id}" ${d.approver === u.id ? 'selected' : ''}>${u.id === me.id ? 'Me (' + esc(u.name) + ')' : esc(u.name)} · ${adRoleName(u.role)}</option>`).join('')}</select></label>
+        <label class="field" for="sn-${d.id}">Note for the editor (optional)<input id="sn-${d.id}" class="input" value="${esc(d.sendNote || '')}" data-input="adSendNote" data-id="${d.id}"></label></div>
+      <div class="row" style="--g:8px">${openBtn}<button class="btn btn-primary" data-act="adSend" data-arg="${d.id}" ${d.checked && d.approver ? '' : 'aria-disabled="true" style="opacity:.45;cursor:not-allowed" title="Tick the box and choose an editor first"'}>Send for approval</button><button class="btn btn-ghost" data-act="adDel" data-arg="${d.id}">Delete draft</button></div>`;
+  }
+  return `<article class="panel pad stack" style="--g:10px">
+    <div class="row between"><strong>${esc(d.title)}</strong><span class="row" style="--g:6px">${partner ? '<span class="badge b-outline">From a partner</span>' : ''}<span class="badge ${st[1]}">${st[0]}</span><span class="badge b-neutral">${label}</span></span></div>
+    <span class="xs muted">${d.mode === 'link' ? 'Link only: ' + esc(d.link) : esc(d.file) + (d.size ? ' · ' + d.size : '')} · ${adLang(d.lang)} · ${esc(d.how)} · added ${esc(d.added)}</span>
+    ${d.how === 'AI translation' ? `<p class="xs muted" style="margin:0">${I('info', 13)} Machine translation of version ${esc(d.fromVer || 'current')}. Check medical terms, names and doses carefully.</p>` : ''}
+    ${d.opioid ? `<span class="xs muted">${I('alert', 13)} Mentions controlled medicines: the 18+ notice will be shown.</span>` : ''}
+    ${actions}
+    <details><summary class="xs" style="cursor:pointer;min-height:32px">History (${d.hist.length})</summary><ol class="vlist" style="padding-top:6px">${d.hist.map(h => `<li><span class="mono xs">${esc(h[0])}</span><span class="small">${esc(h[1])}</span></li>`).join('')}</ol></details>
+  </article>`;
+}
+
+const adSel = (id, label, k, opts, val, any) => `<label class="field" for="${id}">${label}<select id="${id}" class="select" data-change="adFsel" data-k="${k}">${any ? `<option value="">${any}</option>` : ''}${opts.map(([v, l]) => `<option value="${v}" ${val === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+const adErr = (on, msg) => on ? `<span class="err">${I('alert', 16)} ${msg}</span>` : '';
+function adPublishPage() {
+  const a = S.ad; const f = a.form; const e = a.formErr; const docs = a.drafts.filter(d => !d.of || d.kind === 'update');
+  const kind = f.kind || 'new'; const mode = kind === 'new' ? (f.mode || 'host') : 'host'; const type = f.type || 'news';
+  const fromItem = f.from ? adItem(f.from) : null; const wc = words(f.summary || '');
+  const resOpts = RESOURCES.map(r => [r.id, r.title.slice(0, 70) + ' (' + r.version + ')']);
+  return `<section class="panel pad stack" style="--g:16px" aria-labelledby="up1">
+      <div id="up1">${adH2('1. Add something to the website', 'Fill in the details and save it as a draft. Nothing is public until it is checked and published.')}</div>
+      ${fromItem ? `<p class="note" style="margin:0">${I('sparkle', 20)}<span><strong>From the AI crawler:</strong> ${esc(fromItem.title)}. We filled in what we could. ${fromItem.file ? `Choose the file you downloaded. <button class="btn btn-ghost" style="min-height:auto;padding:0" data-act="adDl" data-arg="${fromItem.id}">Download it again</button>` : 'This is a web page, so it will link to the source.'}</span></p>` : ''}
+      <form class="stack" data-form="adUpload" novalidate style="--g:16px">
+        <fieldset style="border:0;margin:0;padding:0" class="stack"><legend style="font-weight:600;margin-bottom:6px">What are you adding?</legend>
+          <div class="seg" role="radiogroup" aria-label="What are you adding?">${[['new', 'A new item'], ['update', 'An updated version'], ['translation', 'A translation']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${kind === v}" data-act="adKind" data-arg="${v}">${l}</button>`).join('')}</div></fieldset>
+        ${kind !== 'new' ? adSel('ad-of', kind === 'update' ? 'Which document does this replace? The old version is archived.' : 'Which document is this a translation of?', 'of', resOpts, f.of || RESOURCES[0].id) + adErr(e.of, 'Choose the document.') : ''}
+        ${kind === 'new' ? `<fieldset style="border:0;margin:0;padding:0"><legend style="font-weight:600;margin-bottom:6px">How should it appear?</legend>
+          <label class="check"><input type="radio" name="ad-mode" data-act="adMode" data-arg="host" ${mode === 'host' ? 'checked' : ''}>Upload the file to the PACED website</label>
+          <label class="check"><input type="radio" name="ad-mode" data-act="adMode" data-arg="link" ${mode === 'link' ? 'checked' : ''}>Show the summary and link to the source website (no file)</label></fieldset>` : ''}
+        ${mode === 'host' ? `<label class="field" for="ad-file">File (PDF or Word, up to 25 MB)<input id="ad-file" type="file" class="input" style="padding:10px" accept=".pdf,.doc,.docx,.xlsx" data-change="adFile" aria-invalid="${!!e.file}"><span class="hint">A light version under 500 KB is made automatically for slow connections.</span>${f.fileName ? `<span class="small" style="color:var(--teal-ink);font-weight:600">${I('check', 14)} Selected: ${esc(f.fileName)}</span>` : ''}${adErr(e.file, 'Choose a file to upload.')}</label>` : ''}
+        ${mode === 'link' || f.link ? `<label class="field" for="ad-link">Link to the source${mode === 'link' ? '' : ' (optional)'}<input id="ad-link" class="input mono" value="${esc(f.link || '')}" placeholder="https://…" data-input="adF" data-k="link" aria-invalid="${!!e.link}">${adErr(e.link, 'Enter a web address starting with https://')}</label>` : ''}
+        ${kind === 'new' ? `<label class="field" for="ad-title">Title<input id="ad-title" class="input" value="${esc(f.title || '')}" data-input="adF" data-k="title" aria-invalid="${!!e.title}">${adErr(e.title, 'Enter a title.')}</label>
+        <div class="fgrid">${adSel('ad-type', 'Type', 'type', AD_TYPES, type)}${adSel('ad-lang', 'Language of this file', 'lang', AD_LANGS, f.lang || 'EN')}</div>` : kind === 'translation' ? adSel('ad-lang', 'Language of this translation', 'lang', AD_LANGS.filter(l => l[0] !== 'EN'), f.lang || 'RU') : '<p class="small muted">The new version replaces the original-language file. Existing translations will be marked out of date so they can be updated.</p>'}
+        ${kind === 'new' && type === 'events' ? `<fieldset class="panel pad stack" style="--g:12px;margin:0;background:var(--surface-2)"><legend style="font-weight:600">Event details (shown on the Events calendar)</legend>
+          <div class="fgrid"><label class="field" for="ad-edate">Date<input id="ad-edate" type="date" class="input" value="${esc(f.edate || '')}" data-input="adF" data-k="edate" aria-invalid="${!!e.edate}">${adErr(e.edate, 'Enter the date.')}</label>
+          <label class="field" for="ad-etime">Start time (UK)<input id="ad-etime" type="time" class="input" value="${esc(f.etime || '')}" data-input="adF" data-k="etime"></label></div>
+          <div class="fgrid">${adSel('ad-ewhere', 'Where', 'ewhere', [['online', 'Online'], ['inperson', 'In person'], ['hybrid', 'In person and online']], f.ewhere || 'online')}
+          <label class="field" for="ad-eplace">Place or platform<input id="ad-eplace" class="input" value="${esc(f.eplace || '')}" placeholder="e.g. Zoom, or Tbilisi, Georgia" data-input="adF" data-k="eplace"></label></div>
+          <label class="field" for="ad-ereg">Registration link<input id="ad-ereg" class="input mono" value="${esc(f.ereg || '')}" placeholder="https://… (e.g. Eventbrite)" data-input="adF" data-k="ereg"></label></fieldset>` : ''}
+        ${kind === 'new' ? `<div class="stack" style="--g:6px"><span style="font-weight:600">Tags (help people find it with the search filters)</span><div class="grid" style="--min:200px;gap:12px">
+          ${adSel('ad-country', 'Country', 'country', FACETS.country.opts.map(o => [o[0], o[1]]), f.country || '', 'All countries')}
+          ${adSel('ad-disc', 'Discipline', 'discipline', FACETS.discipline.opts.map(o => [o[0], o[1]]), f.discipline || '', 'All disciplines')}
+          ${adSel('ad-topic', 'Subject', 'topic', FACETS.topic.opts.map(o => [o[0], o[1]]), f.topic || '', 'Choose a subject')}</div></div>
+        <label class="field" for="ad-sum">Summary in English (about 200 words)<textarea id="ad-sum" class="textarea" rows="6" data-input="adF" data-k="summary" aria-invalid="${!!e.summary}">${esc(f.summary || '')}</textarea><span class="hint" id="ad-wc">${wc} words</span>${adErr(e.summary, 'Add a summary of at least 30 words.')}</label>
+        <label class="field" for="ad-ru">Russian title and summary (the website is in English and Russian)<textarea id="ad-ru" class="textarea" rows="4" lang="ru" data-input="adF" data-k="ru" aria-invalid="${!!e.ru}">${esc(f.ru || '')}</textarea>${adErr(e.ru, 'Add the Russian version, or create it with AI and check it.')}</label>
+        <button type="button" class="btn btn-outline" style="align-self:flex-start" data-act="adRuAI" ${a.ruBusy ? 'disabled' : ''}>${a.ruBusy ? '<span class="spin"></span> Translating…' : `${I('sparkle', 16)} Create the Russian version with AI`}</button>` : ''}
+        <fieldset style="border:0;margin:0;padding:0" class="stack"><legend style="font-weight:600;margin-bottom:6px">Safety and rights</legend>
+          <label class="check"><input type="checkbox" data-act="adFlag" data-arg="opioid" ${f.opioid ? 'checked' : ''}>It mentions controlled medicines such as opioids (an 18+ notice will be shown)</label>
+          <label class="check"><input type="checkbox" data-act="adFlag" data-arg="photos" ${f.photos ? 'checked' : ''}>It contains photos of people who can be identified</label>
+          ${f.photos ? `<label class="field" for="ad-consent" style="margin-left:32px">Consent record reference<input id="ad-consent" class="input" value="${esc(f.consent || '')}" placeholder="e.g. CONSENT-2026-014" data-input="adF" data-k="consent" aria-invalid="${!!e.consent}">${adErr(e.consent, 'Add the consent record, or remove the photos.')}</label>` : ''}
+          ${mode === 'host' ? `<label class="check"><input type="checkbox" data-act="adFlag" data-arg="rights" ${f.rights ? 'checked' : ''} aria-invalid="${!!e.rights}">We are allowed to share this file on our website (licence or permission checked)</label>${adErr(e.rights, 'Confirm permission, or choose “link to the source” instead.')}` : ''}
+        </fieldset>
+        <div class="row"><button class="btn btn-primary" type="submit">Save as draft</button>${Object.keys(f).length ? '<button class="btn btn-ghost" type="button" data-act="adClearForm">Clear the form</button>' : ''}</div>
+      </form></section>
+    <section class="stack" style="--g:12px" aria-labelledby="up2">
+      <div id="up2">${adH2(`2. Check and send for approval (${docs.length})`, 'Open each draft, check it, tick the box and send it to an editor. It only goes live when an editor approves it. Translations are on the Translations page.')}</div>
+      ${docs.length ? docs.map(adDraftRow).join('') : `<div class="panel empty"><p>No drafts waiting. Saved drafts appear here.</p></div>`}</section>
+    ${a.published.length ? `<section class="panel pad stack" style="--g:10px">${adH2('Published recently')}<ul style="list-style:none;margin:0;padding:0" class="stack small">${a.published.map(p => `<li class="row between"><span>${I('check', 14)} ${esc(p.title)}${p.of && p.kind !== 'update' ? ` <span class="lang">${p.lang}</span>` : ''}</span><span class="row" style="--g:12px"><span class="xs muted">by ${esc(p.by)} · ${esc(p.when)}</span><a href="${p.type === 'events' && !p.of ? '#events' : '#article-' + (p.of || p.resId)}">View on website</a></span></li>`).join('')}</ul></section>` : ''}`;
+}
+function adTrPage() {
+  const a = S.ad; const doc = RESOURCES.find(r => r.id === a.tr.doc) || RESOURCES[0];
+  const pend = a.drafts.filter(d => d.of && d.kind !== 'update'); const pendFor = c => pend.find(d => d.of === doc.id && d.lang === c);
+  const docOpts = sel => RESOURCES.map(r => `<option value="${r.id}" ${sel === r.id ? 'selected' : ''}>${esc(r.title.slice(0, 70))}</option>`).join('');
+  const out = r => r.outdated || [];
+  return `<section class="stack" style="--g:12px" aria-labelledby="tr1">
+      <div id="tr1">${adH2(`Translations to check (${pend.length})`, 'Someone who reads the language checks the translation and sends it to an editor. It goes live when the editor approves it.')}</div>
+      ${pend.length ? pend.map(adDraftRow).join('') : `<div class="panel empty"><p>No translations waiting.</p></div>`}</section>
+    <div class="g2" style="align-items:start">
+      <section class="panel pad stack" style="--g:14px" aria-labelledby="tr2">
+        <div id="tr2">${adH2('Create a translation with AI', 'The AI makes a first draft of the document and its summary. It must be checked before it is published.')}</div>
+        <label class="field" for="tr-doc">Document<select id="tr-doc" class="select" data-change="adTrDoc">${docOpts(doc.id)}</select></label>
+        <fieldset style="border:0;margin:0;padding:0"><legend style="font-weight:600;margin-bottom:6px">Translate into</legend>
+          <div class="grid" style="--min:150px;gap:2px 12px">${AD_LANGS.map(([c, n]) => { const has = doc.langs.includes(c) && !out(doc).includes(c); const dr = pendFor(c);
+            return `<label class="check" style="min-height:40px"><input type="checkbox" data-act="adTrLang" data-arg="${c}" ${has || dr ? 'disabled' : ''} ${has || dr || a.tr.langs[c] ? 'checked' : ''}>${n}${has ? ' <span class="xs muted">(on website)</span>' : dr ? ' <span class="xs muted">(draft waiting)</span>' : out(doc).includes(c) ? ' <span class="xs muted">(out of date)</span>' : ''}</label>`; }).join('')}</div></fieldset>
+        <button class="btn btn-primary" style="align-self:flex-start" data-act="adTranslate" ${a.trBusy ? 'disabled' : ''}>${a.trBusy ? '<span class="spin"></span> Translating…' : 'Create draft translations'}</button>
+      </section>
+      <section class="panel pad stack" style="--g:14px" aria-labelledby="tr3">
+        <div id="tr3">${adH2('Upload a translation you already have', 'For documents translated by the PACED team or a partner. The date and version are recorded automatically.')}</div>
+        <form class="stack" data-form="adTrUpload" novalidate style="--g:14px">
+          <label class="field" for="tu-doc">Translation of<select id="tu-doc" class="select" data-change="adTuSel" data-k="doc">${docOpts(a.trUp.doc)}</select></label>
+          <label class="field" for="tu-lang">Language<select id="tu-lang" class="select" data-change="adTuSel" data-k="lang">${AD_LANGS.filter(l => l[0] !== 'EN').map(([c, n]) => `<option value="${c}" ${a.trUp.lang === c ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label class="field" for="tu-file">File<input id="tu-file" type="file" class="input" style="padding:10px" accept=".pdf,.doc,.docx" data-change="adTuFile" aria-invalid="${!!a.trErr.file}">${a.trUp.fileName ? `<span class="small" style="color:var(--teal-ink);font-weight:600">${I('check', 14)} Selected: ${esc(a.trUp.fileName)}</span>` : ''}${adErr(a.trErr.file, 'Choose a file to upload.')}</label>
+          <button class="btn btn-primary" style="align-self:flex-start" type="submit">Save as draft</button>
+        </form></section>
+    </div>
+    <section class="panel pad stack" style="--g:10px" aria-labelledby="tr4">
+      <div id="tr4">${adH2('Languages on the website', 'Translations are marked out of date when a newer version of the original is published.')}</div>
+      <div class="tscroll"><table class="t"><thead><tr><th>Document</th><th>Version</th><th>On the website</th><th>Drafts waiting</th></tr></thead><tbody>
+      ${RESOURCES.slice(0, 10).map(r => { const dr = pend.filter(d => d.of === r.id); return `<tr><td style="min-width:240px">${esc(r.title)}</td><td class="mono">${r.version}</td><td>${r.langs.map(l => out(r).includes(l) ? `<span class="badge b-outline" title="${adLang(l)}: out of date" style="margin:0 4px 4px 0">${l} out of date</span>` : `<span class="lang" title="${adLang(l)}" style="margin:0 4px 4px 0;display:inline-block">${l}</span>`).join('')}</td><td>${dr.length ? dr.map(d => `<span class="badge b-neutral" style="margin:0 4px 4px 0">${d.lang}</span>`).join('') : '<span class="muted">None</span>'}</td></tr>`; }).join('')}
+      </tbody></table></div></section>`;
+}
+function adCrawlerPage() {
+  const a = S.ad; const s = a.schedule; const h = a.adhoc;
+  return `${adStrip()}
+    <section class="panel pad stack" style="--g:14px" aria-labelledby="cr1">
+      <div id="cr1">${adH2('When it runs', 'Changes are saved straight away.')}</div>
+      <div class="row" style="--g:16px;align-items:flex-end">
+        <label class="field" for="cr-freq" style="min-width:220px">How often<select id="cr-freq" class="select" data-change="adSched" data-k="freq">${[['Weekly', 'Once a week'], ['Daily', 'Every day'], ['Manual', 'Only when I press Run']].map(([v, l]) => `<option value="${v}" ${s.freq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${s.freq === 'Weekly' ? `<label class="field" for="cr-day">Day<select id="cr-day" class="select" data-change="adSched" data-k="day">${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].map(d => `<option ${s.day === d ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
+        ${s.freq !== 'Manual' ? `<label class="field" for="cr-time">Time (UK)<select id="cr-time" class="select" data-change="adSched" data-k="time">${['06:30', '09:00', '13:00', '18:00'].map(t => `<option ${s.time === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
+      </div></section>
+    <section class="panel pad stack" style="--g:12px" aria-labelledby="cr2">
+      <div class="row between"><div id="cr2">${adH2('Partner websites it checks', 'Only these approved websites are searched. Switch one off to pause it. If a website cannot be checked, the team is emailed.')}</div><button class="btn btn-outline" data-act="adAddSite">Add a website</button></div>
+      <div class="stack" style="--g:10px">${S.admin.sources.map(x => `<article class="panel stack" style="--g:8px;padding:14px 16px">
+        <div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div class="stack" style="--g:2px;min-width:0"><strong>${esc(x.name)}</strong><span class="mono xs muted" style="overflow-wrap:anywhere">${esc(x.url)}${(x.pages || []).length ? ' + ' + x.pages.length + ' more page' + (x.pages.length > 1 ? 's' : '') : ''}</span></div>
+          <button role="switch" class="switch" aria-checked="${x.on}" aria-label="Check ${esc(x.name)}" data-act="adSiteToggle" data-arg="${x.id}"><span></span></button></div>
+        <div class="row" style="--g:6px">${(x.cats || []).map(c => `<span class="badge b-updated">${adType(c)}</span>`).join('')}<span class="xs muted">· ${esc(adSiteFreq(x))}</span></div>
+        <div class="row between"><span class="small">${!x.on ? '<span class="muted">Paused</span>' : x.crawling ? '<span class="spin"></span> Checking now…' : x.err ? `<span style="font-weight:600">${I('alert', 14)} ${esc(x.err)}</span>` : `<span style="color:var(--teal-ink)">${I('check', 14)} Last check OK · ${esc(x.last)}</span>`}</span>
+          <span class="row" style="--g:4px"><button class="btn btn-ghost" style="min-height:36px" data-act="adSiteRun" data-arg="${x.id}" ${x.on && !x.crawling ? '' : 'disabled'}>Check now</button><button class="btn btn-ghost" style="min-height:36px" data-act="adSiteEdit" data-arg="${x.id}">Edit</button><button class="btn btn-ghost" style="min-height:36px" data-act="adSiteDel" data-arg="${x.id}">Remove</button></span></div>
+      </article>`).join('')}</div></section>
+    <section class="panel pad stack" style="--g:12px" aria-labelledby="cr3">
+      <div id="cr3">${adH2('What it looks for', 'For every item it finds, the crawler records the title, the date it was published, the link and a summary of about 200 words.')}</div>
+      <div class="grid" style="--min:180px;gap:2px 12px">${AD_TYPES.map(([k, l]) => `<label class="check"><input type="checkbox" data-act="adCollect" data-arg="${k}" ${a.collect[k] ? 'checked' : ''}>${l}</label>`).join('')}</div></section>
+    <section class="panel pad stack" style="--g:14px" aria-labelledby="cr5">
+      <div id="cr5">${adH2('Check one web page', 'Use this for a page that is not on the list, for example a ministry announcement. Results go to New items to review.')}</div>
+      <form class="stack" data-form="adAdhoc" novalidate style="--g:14px">
+        <label class="field" for="ah-url">Web address<input id="ah-url" class="input mono" value="${esc(h.url || '')}" placeholder="https://…" data-input="adH" data-k="url" aria-invalid="${!!h.err}">${adErr(h.err, 'Enter a web address starting with https://')}</label>
+        <div class="fgrid">
+          <label class="field" for="ah-what">What to collect<select id="ah-what" class="select" data-change="adHsel" data-k="what">${[['summary', 'A summary and the link'], ['table', 'Tables of figures'], ['events', 'Events listed on the page']].map(([v, l]) => `<option value="${v}" ${(h.what || 'summary') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="field" for="ah-freq">How often<select id="ah-freq" class="select" data-change="adHsel" data-k="freq">${[['Once', 'Once, now'], ['Daily', 'Every day'], ['Weekly', 'Once a week']].map(([v, l]) => `<option value="${v}" ${(h.freq || 'Once') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <label class="field" for="ah-note">Anything the AI should focus on? (optional)<input id="ah-note" class="input" value="${esc(h.note || '')}" placeholder="e.g. changes to opioid prescribing rules" data-input="adH" data-k="note"></label>
+        <button class="btn btn-primary" style="align-self:flex-start" type="submit" ${h.busy ? 'disabled' : ''}>${h.busy ? '<span class="spin"></span> Checking…' : 'Check this page'}</button>
+      </form>
+      ${a.pages.length ? `<h3 style="font-family:var(--sans);font-size:.9375rem">Pages checked on a schedule</h3><ul style="list-style:none;margin:0;padding:0" class="stack small">${a.pages.map(p => `<li class="row between"><span><span class="mono">${esc(p.url)}</span> <span class="muted">· ${esc(p.what)} · ${p.freq.toLowerCase()}</span></span><button class="btn btn-ghost" data-act="adPageDel" data-arg="${p.id}">Remove</button></li>`).join('')}</ul>` : ''}
+    </section>
+    <section class="panel pad stack" style="--g:12px" aria-labelledby="cr4">
+      <div id="cr4">${adH2('Who gets the email', 'After each run, these people get an email with the new items and the spreadsheet.')}</div>
+      <label class="field" for="cr-to" style="max-width:520px">Email addresses (separate with commas)<input id="cr-to" class="input" value="${esc(a.emailTo)}" data-input="adTo"></label>
+      <label class="check"><input type="checkbox" data-act="adAttach" ${a.attach ? 'checked' : ''}>Attach the spreadsheet to the email</label>
+      <div class="row" style="--g:10px"><button class="btn btn-outline" data-act="adEmail">${I('mail', 16)} See the latest email</button><button class="btn btn-outline" data-act="adSheet">Open the spreadsheet</button></div></section>`;
+}
+
+function adAnalytics() {
+  return `<div class="row" style="--g:10px"><select class="select" style="width:auto" aria-label="Date range" data-change="aRange"><option>Last 30 days</option><option>Last 90 days</option></select><button class="btn btn-outline" data-act="exportCsv">Export CSV</button><span class="small muted">25 Aug to 24 Sep 2026 · sample figures</span></div>
+    ${kpis()}<div class="g-31">${retentionChart()}${langChart()}</div><div class="g2">${downloadsChart()}${usersTable()}</div>${completion()}`;
+}
+PAGES.admin = () => {
+  const a = S.ad; const cur = AD_SECS.find(x => x[0] === a.sec) || AD_SECS[0];
+  const cnt = { review: a.items.filter(x => x.decision === 'todo').length, publish: a.drafts.filter(d => !d.of || d.kind === 'update').length, translations: a.drafts.filter(d => d.of && d.kind !== 'update').length };
+  const body = { home: adHome, review: adReview, publish: adPublishPage, translations: adTrPage, crawler: adCrawlerPage, analytics: adAnalytics, access: adAccess }[cur[0]]();
+  return `<div class="admin">
+    <nav class="aside ${S.admin.asideOpen ? 'open' : ''}" aria-label="Admin">
+      <a href="#home" style="gap:10px;justify-content:flex-start;padding:4px 8px 18px;min-height:auto">${LOGO('#1565D8', 36)}<span style="display:flex;flex-direction:column;line-height:1.15"><b style="font-family:var(--display);color:#fff;font-size:1.1rem">PACED</b><span class="xs" style="color:#DCE9FB">Admin console</span></span></a>
+      ${AD_SECS.map(([k, l, h]) => `<button ${a.sec === k ? 'aria-current="page"' : ''} data-act="adSec" data-arg="${k}" style="flex-direction:column;align-items:stretch;justify-content:center;min-height:60px;padding:8px 12px;text-align:left"><span class="row between" style="flex-wrap:nowrap">${l}${cnt[k] ? `<span class="cnt">${cnt[k]}</span>` : ''}</span><span class="xs" style="color:#DCE9FB;font-weight:400">${h}</span></button>`).join('')}
+      <div style="margin-top:auto;border-top:1px solid #4A7CC4;padding:14px 8px 0;display:flex;flex-direction:column;gap:6px" class="small">${adMeSwitch()}<a href="#home" style="padding:0;color:#B5D4FF;justify-content:flex-start">View public site</a></div>
+    </nav>
+    <main id="main" class="amain" tabindex="-1">
+      <div class="admin-top row between"><button class="btn btn-outline" data-act="aside">${I('menu', 18)} Admin menu</button><a class="btn btn-ghost" href="#home">Public site</a></div>
+      <div class="stack" style="--g:6px;max-width:78ch"><h1 style="font-size:2rem">${cur[1]}</h1><p class="lede" style="font-size:1.0625rem">${AD_INTRO[cur[0]]}</p></div>
+      ${body}
+    </main></div>`;
+};
+const AD_REGION = { armenia: 'caucasus', georgia: 'caucasus', kazakhstan: 'central', kyrgyzstan: 'central', uzbekistan: 'central', latvia: 'eastern', moldova: 'eastern', serbia: 'eastern' };
+function adPublish(d) {
+  d.by = 'Editorial team';
+  if (d.kind === 'update') { const r = RESOURCES.find(x => x.id === d.of); if (!r) return 'Published';
+    const old = r.version; r.version = 'v' + (Number(r.version.slice(1)) + 1); r.updated = '24 Sep 2026';
+    r.outdated = r.langs.filter(l => l !== d.lang); d.title = r.title;
+    return `${r.version} published. ${old} is archived${r.outdated.length ? ' and ' + r.outdated.length + ' translations are marked out of date' : ''}.`; }
+  if (d.of) { const r = RESOURCES.find(x => x.id === d.of); if (r) { if (!r.langs.includes(d.lang)) r.langs.push(d.lang); r.outdated = (r.outdated || []).filter(l => l !== d.lang); }
+    return `${adLang(d.lang)} translation is now on the website`; }
+  if (d.type === 'events') {
+    const id = 'ev-' + d.id; const utc = (d.edate || '2026-11-12') + 'T' + (d.etime || '12:00') + ':00Z';
+    EVENTS.push({ id, title: d.title, titleRu: (d.ru || d.title).split('\n')[0], kind: d.ewhere === 'inperson' ? 'inperson' : d.ewhere === 'hybrid' ? 'seminar' : 'online', utc, mins: 60, place: d.eplace || (d.ewhere === 'online' ? 'Online' : ''), region: d.ewhere === 'online' ? 'online' : (AD_REGION[d.country] || 'central'), langs: [d.lang], langLabel: adLang(d.lang), host: d.src || 'PACED', sync: 'AI crawler', seats: 100, cap: 100, reg: d.ereg });
+    EVENTS.sort((x, y) => new Date(x.utc) - new Date(y.utc)); S.highlight = id; S.banners.unshift({ id, title: d.title, source: d.src || 'PACED' });
+    return 'Published to the Events calendar and the homepage highlights: ' + d.title;
+  }
+  const map = { data: 'data', cases: 'case', guidelines: 'guideline', research: 'journal', news: 'news' };
+  const type = map[d.type] || 'article'; const id = 'live-' + d.id; d.resId = id;
+  RESOURCES.unshift({ id, type, title: d.title, ru: (d.ru || d.title).split('\n')[0], src: (d.src || 'PACED') + ' · checked by PACED editors', updated: '24 Sep 2026', version: 'v1', langs: [d.lang, 'RU'].filter((v, i, s) => s.indexOf(v) === i), country: d.country ? [d.country] : COUNTRIES.map(c => c.id), discipline: d.discipline ? [d.discipline] : ['nursing'], topic: d.topic ? [d.topic] : ['policy'], audience: ['clinicians'], lite: d.mode === 'link' ? '' : '480 KB', full: d.size || '', read: Math.max(2, Math.round(words(d.summary) / 40)), tags: d.topic === 'pain' ? ['pain'] : ['policy'], summary: d.summary || d.title, summaryRu: d.ru || d.summary || d.title, link: d.link, opioid: !!d.opioid });
+  if (type === 'news') S.banners.unshift({ id, title: d.title, source: d.src || 'PACED' });
+  return `Published: ${d.title}`;
+}
+const AD_NEW = { id: 'c7', src: 'EAPC', pub: '23 Sep 2026', link: 'https://eapcnet.eu', file: null, size: null, type: 'events', ev: { edate: '2026-11-12', etime: '13:00', ewhere: 'online', eplace: 'Zoom', ereg: 'https://eapcnet.eu' },
+  title: 'Webinar: spiritual care at the end of life in diverse cultures',
+  summary: 'EAPC is hosting a free one-hour webinar on spiritual care at the end of life in culturally and religiously diverse settings, on 12 November 2026 at 14:00 CET. It is aimed at nurses, doctors, social workers and chaplains who care for patients from different faith backgrounds. Speakers from palliative care services in Turkey, the United Kingdom and Kazakhstan will explain how to assess spiritual needs using a simple conversation guide, how to work with local faith leaders, and how to support families whose customs around death and mourning differ from those of the care team. A case discussion will follow a Muslim family caring for a parent at home, including questions about fasting, prayer and the timing of burial. The session also covers how to recognise spiritual distress and when to refer a patient to a chaplain or psychologist. The webinar is free, but registration is required through the EAPC website. It will be held in English with live Russian captions, and a recording will be available for one month afterwards. Participants receive a certificate of attendance. This event could be added to PACED’s events calendar and shared with members in Central Asia and the South Caucasus.' };
+const adOpioid = s => /opioid|morphine|морфин|опиоид/i.test(s || '');
+Object.assign(ACT, {
+  adSec(k) { S.ad.sec = k; S.admin.asideOpen = false; render(true); },
+  adTab(k) { S.ad.tab = k; render(); },
+  adMore(id) { S.ad.open[id] = !S.ad.open[id]; render(); },
+  adDl(id) { toast(`Downloading ${adItem(id).file}. Prototype: no file is saved.`); },
+  adKeep(id) { const x = adItem(id); x.decision = 'kept';
+    S.ad.form = Object.assign({ from: x.id, kind: 'new', mode: x.file ? 'host' : 'link', title: x.title, type: x.type, lang: 'EN', summary: x.summary, src: x.src, size: x.size, link: x.link, opioid: adOpioid(x.summary) }, x.ev || {});
+    S.ad.formErr = {}; S.ad.sec = 'publish'; render(true);
+    toast(x.file ? 'Now choose the file you downloaded, add the tags and save it as a draft.' : 'This is a web page, so it will link to the source. Add the tags and save it as a draft.'); },
+  adSkip(id) { const x = adItem(id); x.decision = 'skip'; render(); toast('Marked as not needed', () => { x.decision = 'todo'; render(); }); },
+  adUndo(id) { adItem(id).decision = 'todo'; render(); toast('Moved back to review'); },
+  adRun() { const a = S.ad; a.running = true; render();
+    setTimeout(() => { a.running = false; a.lastRun = '24 Sep 2026, ' + new Date().toTimeString().slice(0, 5);
+      const n = adMk(Object.assign({}, AD_NEW, { id: 'c' + Date.now(), found: 'just now' })); a.items.unshift(n); a.tab = 'todo';
+      render(); toast(`Crawler finished: 1 new item. Spreadsheet updated and email sent to ${a.emailTo}.`); }, 1500); },
+  adSheet() { openModal('adSheet'); }, adEmail() { openModal('adEmail'); },
+  adFromEmail() { S.modal = null; S.ad.sec = 'review'; S.ad.tab = 'todo'; render(true); },
+  adCheck(id, el) { adDraft(id).checked = el.checked; render(); },
+  adPub(id) { const d = adDraft(id); if (!d.checked) { toast('Tick the box to confirm it has been checked, then publish.'); return; }
+    S.ad.drafts = S.ad.drafts.filter(x => x !== d); const msg = adPublish(d); d.when = now(); S.ad.published.unshift(d); render(); toast(msg); },
+  adDel(id) { const i = S.ad.drafts.findIndex(x => x.id === id); const [d] = S.ad.drafts.splice(i, 1); render(); toast('Draft deleted', () => { S.ad.drafts.splice(i, 0, d); render(); }); },
+  adDlDraft(id) { toast(`Downloading ${adDraft(id).file}. Prototype: no file is saved.`); },
+  adClearForm() { S.ad.form = {}; S.ad.formErr = {}; render(); },
+  adKind(v) { const f = S.ad.form; f.kind = v; if (v !== 'new') { f.mode = 'host'; f.of = f.of || RESOURCES[0].id; f.lang = v === 'translation' ? (f.lang && f.lang !== 'EN' ? f.lang : 'RU') : (f.lang || 'EN'); } S.ad.formErr = {}; render(); },
+  adMode(v) { S.ad.form.mode = v; S.ad.formErr = {}; render(); },
+  adFlag(k, el) { S.ad.form[k] = el.checked; if (k === 'photos') render(); },
+  adRuAI() { const a = S.ad; const f = a.form; if (!(f.summary || '').trim() && !(f.title || '').trim()) { toast('Add the English title and summary first'); return; }
+    a.ruBusy = true; render();
+    setTimeout(() => { a.ruBusy = false; f.ru = `[Черновик машинного перевода: проверьте перед публикацией]\n${f.title || ''}\n\n[Russian AI translation of the ${words(f.summary)}-word summary appears here. In the live platform DeepL writes it through TranslatePress, using the PACED medical glossary.]`; render(); toast('Russian draft created. Please check it.'); }, 1200); },
+  adTrLang(c, el) { S.ad.tr.langs[c] = el.checked; },
+  adTranslate() { const a = S.ad; const doc = RESOURCES.find(r => r.id === a.tr.doc) || RESOURCES[0];
+    const langs = AD_LANGS.filter(([c]) => a.tr.langs[c] && !(doc.langs.includes(c) && !(doc.outdated || []).includes(c)) && !a.drafts.some(d => d.of === doc.id && d.lang === c));
+    if (!langs.length) { toast('Choose at least one language'); return; }
+    a.trBusy = true; render();
+    setTimeout(() => { langs.forEach(([c]) => a.drafts.push({ id: 'dr' + Date.now() + c, title: doc.title, file: doc.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) + '-' + c.toLowerCase() + '.pdf', size: doc.full, lang: c, type: 'guidelines', of: doc.id, fromVer: doc.version, summary: '', checked: false, how: 'AI translation', added: now() }));
+      a.tr.langs = {}; a.trBusy = false; render(); toast(`${langs.length} draft translation${langs.length > 1 ? 's' : ''} ready to check`); }, 1400); },
+  adSiteToggle(id) { const x = S.admin.sources.find(s => s.id === id); x.on = !x.on; render(); toast(x.on ? 'Checking ' + x.name : 'Paused ' + x.name); },
+  adSiteDel(id) { const L = S.admin.sources; const i = L.findIndex(s => s.id === id); const [x] = L.splice(i, 1); render(); toast(x.name + ' removed', () => { L.splice(i, 0, x); render(); }); },
+  adAddSite() { openModal('adSite'); },
+  adCollect(k, el) { S.ad.collect[k] = el.checked; toast((el.checked ? 'Now looking for ' : 'No longer looking for ') + adType(k).toLowerCase() + ' items'); },
+  adAttach(_, el) { S.ad.attach = el.checked; },
+  adPageDel(id) { const L = S.ad.pages; const i = L.findIndex(p => p.id === id); const [p] = L.splice(i, 1); render(); toast('Stopped checking ' + p.url, () => { L.splice(i, 0, p); render(); }); }
+});
+INPUT.adF = (v, el) => { S.ad.form[el.dataset.k] = v; if (el.dataset.k === 'summary') { const w = $('#ad-wc'); if (w) w.textContent = words(v) + ' words'; } };
+INPUT.adTo = v => { S.ad.emailTo = v; };
+INPUT.adH = (v, el) => { S.ad.adhoc[el.dataset.k] = v; };
+CHANGE.adHsel = (v, el) => { S.ad.adhoc[el.dataset.k] = v; };
+CHANGE.adFsel = (v, el) => { S.ad.form[el.dataset.k] = v; if (['type', 'ewhere'].includes(el.dataset.k)) render(); };
+CHANGE.adFile = (v, el) => { const f = el.files[0]; if (!f) return; S.ad.form.fileName = f.name; S.ad.form.size = (f.size / 1048576).toFixed(1) + ' MB'; S.ad.formErr.file = false; render(); };
+CHANGE.adTrDoc = v => { S.ad.tr.doc = v; S.ad.tr.langs = {}; render(); };
+CHANGE.adTuSel = (v, el) => { S.ad.trUp[el.dataset.k] = v; };
+CHANGE.adTuFile = (v, el) => { const f = el.files[0]; if (!f) return; S.ad.trUp.fileName = f.name; S.ad.trErr = {}; render(); };
+CHANGE.adSched = (v, el) => { S.ad.schedule[el.dataset.k] = v; render(); toast('Saved. The crawler will run ' + adNext() + '.'); };
+FORMS.adUpload = () => { const a = S.ad; const f = a.form; const e = {}; const kind = f.kind || 'new'; const mode = kind === 'new' ? (f.mode || 'host') : 'host';
+  if (mode === 'host' && !f.fileName) e.file = 1;
+  if (mode === 'link' && !/^https:\/\//.test(f.link || '')) e.link = 1;
+  if (kind === 'new') { if (!(f.title || '').trim()) e.title = 1; if (words(f.summary) < 30) e.summary = 1; if (!(f.ru || '').trim()) e.ru = 1; if (f.type === 'events' && !f.edate) e.edate = 1; }
+  if (f.photos && !(f.consent || '').trim()) e.consent = 1;
+  if (mode === 'host' && kind === 'new' && !f.rights) e.rights = 1;
+  a.formErr = e; if (Object.keys(e).length) { render(); const el = $('[aria-invalid="true"]'); el && el.focus(); return; }
+  const doc = f.of ? RESOURCES.find(r => r.id === f.of) : null;
+  const d = Object.assign({}, f, { id: 'dr' + Date.now(), kind, mode, title: kind === 'new' ? f.title.trim() : doc.title, file: f.fileName || '', lang: kind === 'update' ? ((doc && doc.langs[0]) || 'EN') : (f.lang || (kind === 'translation' ? 'RU' : 'EN')), type: f.type || 'news', of: kind === 'new' ? null : f.of, fromVer: doc ? doc.version : null, src: f.src || 'PACED', checked: false, how: f.from ? 'From the AI crawler' : 'Uploaded by the team', added: now() });
+  a.drafts.push(d); a.form = {}; a.formErr = {}; render();
+  toast(kind === 'translation' ? 'Saved. Check it on the Translations page, then publish.' : 'Saved as a draft. Check it below and send it to an editor.'); };
+FORMS.adTrUpload = () => { const a = S.ad; const u = a.trUp; if (!u.fileName) { a.trErr = { file: 1 }; render(); return; }
+  const doc = RESOURCES.find(r => r.id === u.doc);
+  a.drafts.push({ id: 'dr' + Date.now(), title: doc.title, file: u.fileName, size: '', lang: u.lang, type: 'guidelines', of: doc.id, fromVer: doc.version, summary: '', checked: false, how: 'Uploaded by the team', added: now() });
+  a.trUp = { doc: u.doc, lang: u.lang }; render(); toast(`${adLang(u.lang)} translation saved. Check it above, then publish.`); };
+FORMS.adAdhoc = () => { const a = S.ad; const h = a.adhoc; if (!/^https:\/\//.test(h.url || '')) { h.err = 1; render(); $('#ah-url') && $('#ah-url').focus(); return; } h.err = 0;
+  const what = { summary: 'Summary and link', table: 'Tables of figures', events: 'Events' }[h.what || 'summary']; const freq = h.freq || 'Once'; const url = h.url.replace(/^https:\/\//, '');
+  if (freq !== 'Once') { a.pages.unshift({ id: 'p' + Date.now(), url, what, freq }); a.adhoc = {}; render(); toast(`Saved. This page will be checked ${freq === 'Daily' ? 'every day' : 'once a week'}.`); return; }
+  h.busy = true; render();
+  setTimeout(() => { a.adhoc = {}; const host = url.split('/')[0];
+    a.items.unshift(adMk({ id: 'c' + Date.now(), found: 'just now', pub: '24 Sep 2026', src: host, link: 'https://' + url, file: null, size: null, type: h.what === 'events' ? 'events' : h.what === 'table' ? 'data' : 'news',
+      title: `${host}: page checked on request`, summary: `[Summary of about 200 words written by the AI from ${url}${h.note ? ', focusing on: ' + h.note : ''}. In the live platform the crawler writes the real summary here, with the publication date and the link, and adds a row to the spreadsheet.]` }));
+    a.tab = 'todo'; render(); toast('Done. 1 item added to New items to review.'); }, 1500); };
+MODALS.adSheet = () => {
+  const rows = S.ad.items; const dec = { todo: 'To review', kept: 'Added to website', skip: 'Not needed' };
+  return modalShell('Crawler spreadsheet', `<p class="small muted">The crawler adds a row for everything it finds. The team gets this spreadsheet by email after each run.</p>
+    <div class="tscroll" style="border:1px solid var(--line);border-radius:8px"><table class="t" style="font-size:.8125rem;min-width:980px"><thead><tr>${['Found', 'Source', 'Date published', 'Title', 'Type', 'Link', 'Summary (about 200 words)', 'Decision'].map(c => `<th style="background:var(--surface-2)">${c}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(x => `<tr><td style="white-space:nowrap">${esc(x.found)}</td><td>${esc(x.src)}</td><td style="white-space:nowrap">${esc(x.pub)}</td><td style="min-width:200px">${esc(x.title)}</td><td>${adType(x.type)}</td><td><a href="${x.link}" target="_blank" rel="noopener" class="mono xs">${esc(x.link.replace(/^https?:\/\//, ''))}</a></td><td style="min-width:240px" class="muted">${esc(x.summary.slice(0, 110))}…</td><td>${dec[x.decision]}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="row"><button class="btn btn-primary" data-act="stgXlsx">${I('download', 16)} Download .xlsx</button><button class="btn btn-outline" data-act="stgGsheet">Open in Google Sheets ${I('ext', 14)}</button><button class="btn btn-outline" data-act="closeModal">Close</button></div>`, { wide: true });
+};
+
+MODALS.adEmail = () => {
+  const a = S.ad; const rows = a.items.filter(x => x.decision === 'todo');
+  return modalShell('Latest crawler email', `<div class="email-prev" style="gap:10px;padding:18px">
+    <span class="mono xs muted">From: crawler@[paced-domain] · To: ${esc(a.emailTo)} · ${esc(a.lastRun)}</span>
+    <strong style="font-size:1.0625rem">PACED crawler: ${rows.length} new item${rows.length === 1 ? '' : 's'} to review</strong>
+    <p class="small">The AI crawler checked ${S.admin.sources.filter(s => s.on).length} partner websites. Each item below has a link and a summary of about 200 words${a.attach ? ' in the attached spreadsheet' : ''}.</p>
+    <ul class="stack small" style="--g:8px;margin:0;padding-left:18px">${rows.slice(0, 5).map(x => `<li><strong>${esc(x.title)}</strong> <span class="muted">· ${esc(x.src)} · ${adType(x.type)}</span><br><a href="${x.link}" target="_blank" rel="noopener" class="xs">${esc(x.link.replace(/^https?:\/\//, ''))}</a></li>`).join('')}</ul>
+    <div class="row" style="--g:8px"><button class="btn btn-teal" data-act="adFromEmail">Review in the admin console</button><button class="btn btn-outline" data-act="closeModal">Close</button></div>
+    ${a.attach ? `<span class="xs muted">${I('download', 12)} paced-crawler-results.xlsx</span>` : ''}</div>`);
+};
+MODALS.adSite = () => modalShell('Add a partner website', `<form class="stack" data-form="adSite" novalidate>
+  <p class="small muted">Only add trusted organisations. The crawler will check this website on the next run.</p>
+  <label class="field" for="as2-name">Organisation name<input id="as2-name" class="input" placeholder="e.g. European Society for Medical Oncology"></label>
+  <label class="field" for="as2-url">Web address of the news or publications page<input id="as2-url" class="input mono" placeholder="https://…"></label>
+  <div class="row"><button class="btn btn-primary" type="submit">Add website</button><button class="btn btn-outline" type="button" data-act="closeModal">Cancel</button></div></form>`);
+FORMS.adSite = f => { const name = f.querySelector('#as2-name').value.trim(); const url = f.querySelector('#as2-url').value.trim();
+  if (!name || !/^https?:\/\//.test(url)) { const el = f.querySelector(name ? '#as2-url' : '#as2-name'); el.setAttribute('aria-invalid', 'true'); el.focus(); return; }
+  S.admin.sources.push({ id: 's' + Date.now(), name, short: name.split(' ').map(w => w[0]).join('').slice(0, 5).toUpperCase(), url: url.replace(/^https?:\/\//, ''), freq: 'Daily', last: 'never', found: 0, cats: ['news'], on: true });
+  closeModal(); toast(name + ' added. It will be checked on the next run.'); };
+
+/* ---------- admin v4: approval gate, users & access, flexible websites ---------- */
+const AD_ROLES = [
+  ['contributor', 'Contributor', 'Uploads documents and translations as drafts and sends them for approval. Cannot publish.'],
+  ['reviewer', 'Reviewer', 'Reviews what the crawler finds, runs the crawler, prepares drafts and sends them for approval. Cannot publish.'],
+  ['editor', 'Editor', 'Does everything a reviewer does, and approves and publishes to the website. Can change crawler settings and partner websites.'],
+  ['admin', 'Administrator', 'Does everything an editor does, and invites people and changes who has access.']
+];
+const AD_RANK = { contributor: 0, reviewer: 1, editor: 2, admin: 3 };
+const AD_PERMS = [
+  ['see', 'See the admin console and analytics', 0], ['upload', 'Upload drafts and translations', 0], ['send', 'Send drafts to an editor for approval', 0],
+  ['review', 'Review crawler finds and run the crawler', 1], ['publish', 'Approve and publish to the website', 2],
+  ['crawler', 'Add or change partner websites and crawler settings', 2], ['access', 'Invite people and change access', 3]
+];
+const adRoleName = r => (AD_ROLES.find(x => x[0] === r) || [r, r])[1];
+const adRoleDesc = r => (AD_ROLES.find(x => x[0] === r) || ['', '', ''])[2];
+S.ad.users = [
+  { id: 'u1', name: 'Uliana K.', email: 'uliana@[paced-domain]', role: 'editor', langs: ['RU', 'EN'], status: 'Active', last: 'Today' },
+  { id: 'u2', name: 'Maria P.', email: 'maria@[paced-domain]', role: 'admin', langs: ['RU', 'EN'], status: 'Active', last: 'Today' },
+  { id: 'u3', name: 'Dr A. Karimova', email: 'a.karimova@[paced-domain]', role: 'editor', langs: ['RU', 'UZ', 'KK'], status: 'Active', last: 'Yesterday' },
+  { id: 'u4', name: 'Nino B.', email: 'nino@[paced-domain]', role: 'reviewer', langs: ['KA', 'RU', 'EN'], status: 'Active', last: 'Today' },
+  { id: 'u5', name: 'Felix B.', email: 'felix@[paced-domain]', role: 'admin', langs: ['EN'], status: 'Active', last: '2 days ago' },
+  { id: 'u6', name: 'PACED Georgia (partner)', email: 'georgia@[partner-domain]', role: 'contributor', langs: ['KA'], status: 'Active', last: '3 days ago' },
+  { id: 'u7', name: 'Aigerim S.', email: 'aigerim@[paced-domain]', role: 'reviewer', langs: ['KK', 'RU'], status: 'Invited', last: 'Not yet' }
+];
+S.ad.me = 'u1'; S.ad.accTab = 'people';
+const adMe = () => S.ad.users.find(u => u.id === S.ad.me) || S.ad.users[0];
+const adUser = id => S.ad.users.find(u => u.id === id) || { name: 'Unknown', role: 'contributor' };
+const can = p => AD_RANK[adMe().role] >= AD_PERMS.find(x => x[0] === p)[2];
+function adLogAdd(action, item) { S.ad.log.unshift({ when: now(), who: adMe().name, action, item: item || '' }); }
+function adNorm(d) { if (!d.status) { d.status = 'draft'; d.hist = d.hist || [[d.added || now(), `${d.how || 'Saved'}: saved as a draft`]]; } return d; }
+{ const D = id => S.ad.drafts.find(d => d.id === id);
+  Object.assign(D('dr1'), { status: 'waiting', checked: true, sentBy: 'u4', approver: 'u1', sendNote: 'Checked against the IAHPC page. Good for the primary care section.',
+    hist: [['Mon 21 Sep, 10:40', 'Nino B. added it from the AI crawler and saved it as a draft'], ['Mon 21 Sep, 11:05', 'Nino B. checked it and sent it to Uliana K. for approval']] });
+  Object.assign(D('dr2'), { status: 'draft', hist: [['Tue 22 Sep, 09:15', 'Dr A. Karimova created a Kyrgyz AI translation of v3']] });
+  Object.assign(D('dr3'), { status: 'draft', hist: [['Wed 23 Sep, 14:05', 'PACED Georgia (partner) uploaded a Georgian translation. Pending review.']] }); }
+S.ad.log = [
+  { when: 'Wed 23 Sep, 14:05', who: 'PACED Georgia (partner)', action: 'Uploaded a translation (pending review)', item: 'Assessing Pain in Patients Who Cannot Self-Report (Georgian)' },
+  { when: 'Tue 22 Sep, 09:15', who: 'Dr A. Karimova', action: 'Created an AI translation draft', item: 'Cancer Pain Management: 2026 Regional Consensus Update (Kyrgyz)' },
+  { when: 'Mon 21 Sep, 11:05', who: 'Nino B.', action: 'Sent for approval to Uliana K.', item: 'Essential practices in palliative care: updated list' },
+  { when: 'Mon 21 Sep, 09:30', who: 'Maria P.', action: 'Invited Aigerim S. as Reviewer', item: '' },
+  { when: 'Mon 21 Sep, 06:30', who: 'AI crawler', action: 'Weekly run: 6 new items, email sent to the team', item: '' }
+];
+S.admin.sources.forEach(s => { s.pages = s.pages || []; s.sfreq = s.sfreq || 'main'; });
+const adSiteFreq = s => ({ main: 'Follows the main schedule', Daily: 'Checked every day', Weekly: 'Checked once a week', Monthly: 'Checked once a month' }[s.sfreq || 'main']);
+AD_SECS.push(['access', 'Users & access', 'Who can do what']);
+AD_INTRO.publish = 'Upload a document, check it, then send it to an editor for approval. Nothing appears on the website until an editor approves it.';
+AD_INTRO.access = 'Invite people, choose what each person is allowed to do, and see a record of every change made in this console.';
+function adMeSwitch() {
+  const me = adMe();
+  return `<label for="ad-me" style="color:#DCE9FB">Signed in as <span class="xs">(prototype: switch person to test permissions)</span></label>
+    <select id="ad-me" class="select" data-change="adMe" style="min-height:40px;font-size:.875rem">${S.ad.users.filter(u => u.status === 'Active').map(u => `<option value="${u.id}" ${u.id === me.id ? 'selected' : ''}>${esc(u.name)} · ${adRoleName(u.role)}</option>`).join('')}</select>`;
+}
+function adAccess() {
+  const a = S.ad; const tab = a.accTab; const admin = can('access'); const me = adMe();
+  const tabs = [['people', 'People'], ['roles', 'Roles and permissions'], ['log', 'Activity log']];
+  let body = '';
+  if (tab === 'people') {
+    body = `${admin ? '' : `<p class="note" style="margin:0">${I('lock', 20)}<span>Only administrators can invite people or change access. You can see who has access.</span></p>`}
+      <div class="row between"><span class="small muted">${a.users.filter(u => u.status === 'Active').length} people have access. Editors and administrators sign in with two-step verification.</span>${admin ? '<button class="btn btn-primary" data-act="adInviteOpen">Invite someone</button>' : ''}</div>
+      <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Role</th><th>Languages they check</th><th>Status</th><th>Last active</th><th></th></tr></thead><tbody>
+      ${a.users.map(u => `<tr><td><strong>${esc(u.name)}</strong>${u.id === me.id ? ' <span class="xs muted">(you)</span>' : ''}<div class="xs muted mono">${esc(u.email)}</div></td>
+        <td>${admin ? `<label class="sr" for="role-${u.id}">Role for ${esc(u.name)}</label><select id="role-${u.id}" class="select" style="min-height:40px;width:auto" data-change="adRole" data-id="${u.id}">${AD_ROLES.map(r => `<option value="${r[0]}" ${u.role === r[0] ? 'selected' : ''}>${r[1]}</option>`).join('')}</select>` : adRoleName(u.role)}</td>
+        <td>${u.langs.map(l => `<span class="lang" title="${adLang(l)}" style="margin-right:4px">${l}</span>`).join('')}</td>
+        <td><span class="badge ${u.status === 'Active' ? 'b-cert' : u.status === 'Invited' ? 'b-updated' : 'b-outline'}">${u.status}</span></td><td class="small">${esc(u.last)}</td>
+        <td style="text-align:right;white-space:nowrap">${admin ? `${u.status === 'Invited' ? `<button class="btn btn-ghost" data-act="adResend" data-arg="${u.id}">Resend invite</button>` : ''}${u.id !== me.id ? `<button class="btn btn-ghost" data-act="adRemoveUser" data-arg="${u.id}">Remove access</button>` : ''}` : ''}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  } else if (tab === 'roles') {
+    body = `<div class="grid" style="--min:220px;gap:12px">${AD_ROLES.map(r => `<article class="panel pad stack" style="--g:6px"><strong>${r[1]}</strong><span class="small muted">${r[2]}</span><span class="xs muted">${a.users.filter(u => u.role === r[0]).length} people</span></article>`).join('')}</div>
+      <div class="tscroll"><table class="t"><thead><tr><th>What they can do</th>${AD_ROLES.map(r => `<th style="text-align:center">${r[1]}</th>`).join('')}</tr></thead><tbody>
+      ${AD_PERMS.map(p => `<tr><td>${p[1]}</td>${AD_ROLES.map(r => `<td style="text-align:center">${AD_RANK[r[0]] >= p[2] ? `<span style="color:var(--teal-ink)">${I('check', 18)}</span><span class="sr">Yes</span>` : '<span class="muted" aria-label="No">–</span>'}</td>`).join('')}</tr>`).join('')}
+      </tbody></table></div>
+      <p class="small muted">Every item needs an editor’s approval before it goes live. An editor may approve their own work; this is allowed and is recorded as self-approved.</p>`;
+  } else {
+    body = `<div class="row between"><span class="small muted">A permanent record of what was done, by whom and when. It cannot be edited.</span><button class="btn btn-outline" data-act="adLogCsv">${I('download', 16)} Download the log (CSV)</button></div>
+      <div class="tscroll"><table class="t"><thead><tr><th>When</th><th>Who</th><th>What happened</th><th>Item</th></tr></thead><tbody>
+      ${a.log.map(l => `<tr><td class="mono small" style="white-space:nowrap">${esc(l.when)}</td><td>${esc(l.who)}</td><td>${esc(l.action)}</td><td class="small">${esc(l.item)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  return `<div class="subtabs" role="tablist" aria-label="Users and access">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="adAccTab" data-arg="${k}">${l}</button>`).join('')}</div>${body}`;
+}
+{ const base = adCrawlerPage;
+  adCrawlerPage = function () { if (can('crawler')) return base(); const strip = adStrip(); const html = base();
+    return `${strip}<p class="note" style="margin:0">${I('lock', 20)}<span>Only editors and administrators can change these settings or add websites. You can still run the crawler with the button above.</span></p><fieldset disabled style="border:0;margin:0;padding:0;min-width:0;display:contents">${html.slice(strip.length)}</fieldset>`; }; }
+const adRefuse = (p, who) => { if (can(p)) return false; toast(`${adRoleName(adMe().role)}s can’t do this. Ask ${who}.`); return true; };
+Object.assign(ACT, {
+  adCheck(id, el) { adDraft(id).checked = el.checked; render(); },
+  adSend(id) { const d = adDraft(id); const me = adMe();
+    if (!d.checked || !d.approver) { toast(!d.checked ? 'Tick the box to confirm you have checked it.' : 'Choose an editor to send it to.'); return; }
+    const ap = adUser(d.approver); const self = d.approver === me.id;
+    d.status = 'waiting'; d.sentBy = me.id; d.hist.push([now(), `${me.name} checked it and sent it to ${self ? 'themselves' : ap.name} for approval`]);
+    adLogAdd(`Sent for approval to ${self ? 'self' : ap.name}`, d.title + (d.of && d.kind !== 'update' ? ` (${adLang(d.lang)})` : ''));
+    render(); toast(self ? 'Sent to you for approval. Choose “Review and approve” when you are ready.' : `Sent to ${ap.name}. They have been emailed.`); },
+  adApproveOpen(id) { if (adRefuse('publish', 'an editor')) return; openModal('adApprove', { id }); },
+  adApprove(id) { const d = adDraft(id); const me = adMe(); const box = $('#ap-confirm');
+    if (!box || !box.checked) { S.modal.data.err = 1; render(); return; }
+    const self = d.sentBy === me.id; S.ad.drafts = S.ad.drafts.filter(x => x !== d);
+    const msg = adPublish(d); d.by = me.name + (self ? ' (self-approved)' : ''); d.when = now();
+    d.hist.push([now(), `${me.name} approved and published it${self ? ' (self-approved)' : ''}`]);
+    adLogAdd(self ? 'Approved and published (self-approved)' : 'Approved and published', d.title + (d.of && d.kind !== 'update' ? ` (${adLang(d.lang)})` : ''));
+    S.ad.published.unshift(d); S.modal = null; render(); toast(msg); },
+  adBackOpen(id) { if (adRefuse('publish', 'an editor')) return; openModal('adBack', { id }); },
+  adBack(id) { const d = adDraft(id); const me = adMe(); const note = ($('#bk-note') || {}).value || '';
+    if (!note.trim()) { S.modal.data.err = 1; render(); return; }
+    d.status = 'changes'; d.backBy = me.id; d.backNote = note.trim(); d.checked = false; d.hist.push([now(), `${me.name} sent it back: ${note.trim()}`]);
+    adLogAdd('Sent back with a note', d.title); S.modal = null; render(); toast('Sent back. The person who prepared it has been emailed.'); },
+  adDel(id) { const i = S.ad.drafts.findIndex(x => x.id === id); const [d] = S.ad.drafts.splice(i, 1); adLogAdd('Deleted a draft', d.title); render(); toast('Draft deleted', () => { S.ad.drafts.splice(i, 0, d); S.ad.log.shift(); render(); }); },
+  adAccTab(k) { S.ad.accTab = k; render(); },
+  adInviteOpen() { if (adRefuse('access', 'an administrator')) return; openModal('adInvite', {}); },
+  adResend(id) { const u = adUser(id); adLogAdd('Resent the invitation to ' + u.name); render(); toast('Invitation sent again to ' + u.email); },
+  adRemoveUser(id) { if (adRefuse('access', 'an administrator')) return; const u = adUser(id);
+    if (u.role === 'admin' && S.ad.users.filter(x => x.role === 'admin' && x.status === 'Active').length < 2) { toast('There must always be at least one administrator.'); return; }
+    openModal('adRemove', { id }); },
+  adRemoveConfirm(id) { const L = S.ad.users; const i = L.findIndex(u => u.id === id); const [u] = L.splice(i, 1); adLogAdd('Removed access for ' + u.name); S.modal = null; render(); toast(u.name + ' can no longer sign in.'); },
+  adLogCsv() { toast('paced-activity-log.csv prepared. The prototype can’t save files.'); },
+  adRun() { if (adRefuse('review', 'a reviewer, editor or administrator')) return; const a = S.ad; a.running = true; render();
+    setTimeout(() => { a.running = false; a.lastRun = '24 Sep 2026, ' + new Date().toTimeString().slice(0, 5);
+      a.items.unshift(adMk(Object.assign({}, AD_NEW, { id: 'c' + Date.now(), found: 'just now' }))); a.tab = 'todo';
+      adLogAdd('Ran the crawler on demand: 1 new item, email sent'); render(); toast(`Crawler finished: 1 new item. Spreadsheet updated and email sent to ${a.emailTo}.`); }, 1500); },
+  adKeep(id) { if (adRefuse('review', 'a reviewer')) return; const x = adItem(id); x.decision = 'kept';
+    S.ad.form = Object.assign({ from: x.id, kind: 'new', mode: x.file ? 'host' : 'link', title: x.title, type: x.type, lang: 'EN', summary: x.summary, src: x.src, size: x.size, link: x.link, opioid: adOpioid(x.summary) }, x.ev || {});
+    S.ad.formErr = {}; S.ad.sec = 'publish'; adLogAdd('Chose to add a crawler find to the website', x.title); render(true);
+    toast(x.file ? 'Now choose the file you downloaded, add the tags and save it as a draft.' : 'This is a web page, so it will link to the source. Add the tags and save it as a draft.'); },
+  adSkip(id) { if (adRefuse('review', 'a reviewer')) return; const x = adItem(id); x.decision = 'skip'; adLogAdd('Marked a crawler find as not needed', x.title); render(); toast('Marked as not needed', () => { x.decision = 'todo'; render(); }); },
+  adSiteToggle(id) { if (adRefuse('crawler', 'an editor')) return; const x = S.admin.sources.find(s => s.id === id); x.on = !x.on; adLogAdd((x.on ? 'Resumed checking ' : 'Paused checking ') + x.name); render(); toast(x.on ? 'Checking ' + x.name : 'Paused ' + x.name); },
+  adSiteDel(id) { if (adRefuse('crawler', 'an editor')) return; const L = S.admin.sources; const i = L.findIndex(s => s.id === id); const [x] = L.splice(i, 1); adLogAdd('Removed a partner website: ' + x.name); render(); toast(x.name + ' removed', () => { L.splice(i, 0, x); S.ad.log.shift(); render(); }); },
+  adAddSite() { if (adRefuse('crawler', 'an editor')) return; openModal('adSite', { cats: { news: true, events: true, research: true }, sfreq: 'main' }); },
+  adSiteEdit(id) { if (adRefuse('crawler', 'an editor')) return; const x = S.admin.sources.find(s => s.id === id);
+    openModal('adSite', { id, name: x.name, url: /^https?:/.test(x.url) ? x.url : 'https://' + x.url, pages: (x.pages || []).join('\n'), cats: Object.fromEntries((x.cats || []).map(c => [c, true])), sfreq: x.sfreq || 'main', why: x.why || '' }); },
+  adSiteRun(id) { if (adRefuse('review', 'a reviewer')) return; const x = S.admin.sources.find(s => s.id === id); x.crawling = true; render();
+    setTimeout(() => { x.crawling = false; x.err = ''; x.last = 'just now'; const cat = (x.cats || ['news'])[0];
+      S.ad.items.unshift(adMk({ id: 'c' + Date.now(), found: 'just now', pub: '24 Sep 2026', src: x.name, link: 'https://' + x.url.replace(/^https?:\/\//, ''), file: null, size: null, type: cat,
+        title: `${x.name}: latest ${adType(cat).toLowerCase()} item`, summary: `[Summary of about 200 words written by the AI from the newest ${adType(cat).toLowerCase()} item on ${x.url}. In the live platform the real title, publication date, link and summary appear here and in the spreadsheet.]` }));
+      S.ad.tab = 'todo'; adLogAdd('Checked one website on demand: ' + x.name); render(); toast(`${x.name} checked: 1 new item added to New items to review.`); }, 1300); },
+  adSiteTest() { const m = S.modal.data; adSiteRead(m); const err = adSiteErr(m); if (err) { m.err = err; render(); return; }
+    m.err = null; m.testing = true; m.test = null; render();
+    setTimeout(() => { if (!S.modal || S.modal.type !== 'adSite') return; m.testing = false; const host = m.url.replace(/^https?:\/\//, '').split('/')[0];
+      m.test = Object.entries(m.cats).filter(([, v]) => v).map(([k], i) => [adType(k), (i % 3) + 1, `[Latest ${adType(k).toLowerCase()} item found on ${host}]`]); render(); }, 1300); }
+});
+function adSiteRead(m) { const v = id => ($(id) || {}).value || ''; m.name = v('#st-name').trim(); m.url = v('#st-url').trim(); m.pages = v('#st-pages'); m.why = v('#st-why');
+  m.sfreq = v('#st-freq') || 'main'; AD_TYPES.forEach(([k]) => { const el = $('#st-c-' + k); if (el) m.cats[k] = el.checked; }); }
+function adSiteErr(m) {
+  if (!m.name) return { name: 'Enter the organisation name.' };
+  if (!/^https:\/\/[^\s/]+\.[^\s]+/.test(m.url)) return { url: 'Enter the full web address, starting with https://' };
+  const host = m.url.replace(/^https:\/\//, '').split('/')[0].replace(/^www\./, '');
+  if (S.admin.sources.some(s => s.id !== m.id && s.url.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0] === host)) return { url: 'This website is already on the list. Edit it instead.' };
+  const bad = m.pages.split('\n').map(x => x.trim()).filter(Boolean).filter(p => !/^https:\/\//.test(p) && !p.startsWith('/'));
+  if (bad.length) return { pages: 'Each extra page must be a full address (https://…) or start with /' };
+  if (!Object.values(m.cats).some(Boolean)) return { cats: 'Choose at least one thing to look for.' };
+  return null;
+}
+FORMS.adSite = () => { const m = S.modal.data; adSiteRead(m); const err = adSiteErr(m); if (err) { m.err = err; render(); return; }
+  const rec = { name: m.name, short: m.name.split(' ').map(w => w[0]).join('').slice(0, 5).toUpperCase(), url: m.url.replace(/^https:\/\//, ''), pages: m.pages.split('\n').map(x => x.trim()).filter(Boolean), cats: Object.entries(m.cats).filter(([, v]) => v).map(([k]) => k), sfreq: m.sfreq, why: m.why };
+  if (m.id) { Object.assign(S.admin.sources.find(s => s.id === m.id), rec); adLogAdd('Changed the settings for ' + m.name, m.why ? 'Why trusted: ' + m.why : ''); S.modal = null; render(); toast(m.name + ' updated.'); }
+  else { S.admin.sources.push(Object.assign({ id: 's' + Date.now(), freq: '', last: 'not yet checked', found: 0, on: true, err: '' }, rec)); adLogAdd('Added a partner website: ' + m.name, m.why ? 'Why trusted: ' + m.why : ''); S.modal = null; render(); toast(m.name + ' added. It will be checked on the next run, or press Check now.'); } };
+MODALS.adSite = m => { const e = m.err || {};
+  return modalShell(m.id ? 'Edit partner website' : 'Add a partner website', `<form class="stack" data-form="adSite" novalidate style="--g:14px">
+    <p class="small muted" style="margin:0">Only add trusted organisations. The crawler only reads public pages and never logs in.</p>
+    <label class="field" for="st-name">Organisation name<input id="st-name" class="input" value="${esc(m.name || '')}" placeholder="e.g. Worldwide Hospice Palliative Care Alliance" aria-invalid="${!!e.name}">${adErr(e.name, e.name)}</label>
+    <label class="field" for="st-url">Main web address<input id="st-url" class="input mono" value="${esc(m.url || '')}" placeholder="https://www.thewhpca.org/news" aria-invalid="${!!e.url}"><span class="hint">Usually the organisation’s news or publications page.</span>${adErr(e.url, e.url)}</label>
+    <label class="field" for="st-pages">Other pages to check (optional, one per line)<textarea id="st-pages" class="textarea mono" rows="3" placeholder="/events&#10;/resources/publications" aria-invalid="${!!e.pages}">${esc(m.pages || '')}</textarea>${adErr(e.pages, e.pages)}</label>
+    <fieldset style="border:0;margin:0;padding:0"><legend style="font-weight:600;margin-bottom:4px">What to look for</legend><div class="grid" style="--min:160px;gap:0 12px">${AD_TYPES.map(([k, l]) => `<label class="check"><input type="checkbox" id="st-c-${k}" ${m.cats[k] ? 'checked' : ''}>${l}</label>`).join('')}</div>${adErr(e.cats, e.cats)}</fieldset>
+    <label class="field" for="st-freq" style="max-width:360px">How often<select id="st-freq" class="select">${[['main', 'Follow the main schedule'], ['Daily', 'Every day'], ['Weekly', 'Once a week'], ['Monthly', 'Once a month']].map(([v, l]) => `<option value="${v}" ${m.sfreq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field" for="st-why">Why is this a trusted source? (optional, kept in the activity log)<input id="st-why" class="input" value="${esc(m.why || '')}" placeholder="e.g. WHO collaborating centre; publishes palliative care guidance"></label>
+    ${m.testing ? `<p class="row small" style="--g:8px;margin:0"><span class="spin"></span> Testing the website…</p>` : m.test ? `<div class="panel pad stack" style="--g:6px;background:var(--surface-2)"><strong class="small">${I('check', 14)} The crawler can read this website. On a test run it found:</strong><ul class="small" style="margin:0;padding-left:18px">${m.test.map(t => `<li>${t[0]}: ${t[1]} item${t[1] > 1 ? 's' : ''}, e.g. ${esc(t[2])}</li>`).join('')}</ul><span class="xs muted">Nothing from the test is added to the website.</span></div>` : ''}
+    <div class="row"><button type="button" class="btn btn-outline" data-act="adSiteTest" ${m.testing ? 'disabled' : ''}>Test this website</button><button class="btn btn-primary" type="submit">${m.id ? 'Save changes' : 'Add website'}</button><button class="btn btn-ghost" type="button" data-act="closeModal">Cancel</button></div>
+  </form>`, { wide: true }); };
+MODALS.adApprove = m => { const d = adDraft(m.id); if (!d) return modalShell('Not found', '<button class="btn btn-primary" data-act="closeModal">Close</button>');
+  const me = adMe(); const self = d.sentBy === me.id; const r = d.of ? RESOURCES.find(x => x.id === d.of) : null;
+  const what = d.kind === 'update' ? `New version of “${r ? r.title : ''}” (the old version is archived)` : r ? `${adLang(d.lang)} translation of “${r.title}”` : adType(d.type);
+  return modalShell('Publish to the public website?', `<p class="small muted" style="margin:0">Approving makes this visible to everyone on the PACED website straight away. Your name and the time are recorded in the activity log.</p>
+    <dl class="meta" style="grid-template-columns:auto 1fr;font-size:.9375rem;margin:0"><dt>Item</dt><dd><strong>${esc(d.title)}</strong></dd><dt>What it is</dt><dd>${esc(what)}</dd><dt>Language</dt><dd>${adLang(d.lang)}</dd><dt>${d.mode === 'link' ? 'Link' : 'File'}</dt><dd class="mono small">${esc(d.mode === 'link' ? d.link : d.file)}</dd><dt>Checked and sent by</dt><dd>${esc(adUser(d.sentBy).name)}${d.sendNote ? ` · “${esc(d.sendNote)}”` : ''}</dd>${d.opioid ? '<dt>Notice</dt><dd>The 18+ controlled medicines notice will be shown</dd>' : ''}${d.type === 'events' && !d.of ? `<dt>Event</dt><dd>${esc(d.edate || '')} ${esc(d.etime || '')} · added to the Events calendar and homepage highlights</dd>` : ''}</dl>
+    ${self ? `<p class="note" style="margin:0">${I('info', 20)}<span>You prepared this item and you are also approving it. This is allowed, and it will be recorded as <strong>self-approved</strong>.</span></p>` : ''}
+    <label class="check" style="align-items:flex-start"><input type="checkbox" id="ap-confirm" aria-invalid="${!!m.err}">I have checked this item and I approve publishing it on the PACED website.</label>${adErr(m.err, 'Tick the box to confirm.')}
+    <div class="row"><button class="btn btn-teal" data-act="adApprove" data-arg="${d.id}">Approve and publish</button><button class="btn btn-outline" data-act="closeModal">Cancel</button></div>`, { wide: true }); };
+MODALS.adBack = m => { const d = adDraft(m.id);
+  return modalShell('Send back for changes', `<p class="small" style="margin:0">${esc(d.title)}</p>
+    <label class="field" for="bk-note">What needs to change?<textarea id="bk-note" class="textarea" rows="3" aria-invalid="${!!m.err}"></textarea>${adErr(m.err, 'Say what needs to change.')}</label>
+    <div class="row"><button class="btn btn-primary" data-act="adBack" data-arg="${d.id}">Send back</button><button class="btn btn-outline" data-act="closeModal">Cancel</button></div>`); };
+MODALS.adRemove = m => { const u = adUser(m.id);
+  return modalShell('Remove access?', `<p class="small" style="margin:0"><strong>${esc(u.name)}</strong> will no longer be able to sign in to the admin console. Their past work and the activity log are kept.</p>
+    <div class="row"><button class="btn btn-primary" data-act="adRemoveConfirm" data-arg="${u.id}">Remove access</button><button class="btn btn-outline" data-act="closeModal">Cancel</button></div>`); };
+MODALS.adInvite = m => { const e = m.err || {};
+  return modalShell('Invite someone', `<form class="stack" data-form="adInvite" novalidate style="--g:14px">
+    <label class="field" for="iv-name">Name<input id="iv-name" class="input" value="${esc(m.name || '')}" aria-invalid="${!!e.name}">${adErr(e.name, 'Enter their name.')}</label>
+    <label class="field" for="iv-email">Work email<input id="iv-email" type="email" class="input" value="${esc(m.email || '')}" aria-invalid="${!!e.email}">${adErr(e.email, 'Enter a valid email address.')}</label>
+    <fieldset style="border:0;margin:0;padding:0" class="stack"><legend style="font-weight:600;margin-bottom:4px">What can they do?</legend>${AD_ROLES.map(r => `<label class="check" style="align-items:flex-start"><input type="radio" name="iv-role" value="${r[0]}" ${(m.role || 'reviewer') === r[0] ? 'checked' : ''}><span><strong>${r[1]}</strong><br><span class="small muted">${r[2]}</span></span></label>`).join('')}</fieldset>
+    <fieldset style="border:0;margin:0;padding:0"><legend style="font-weight:600;margin-bottom:4px">Languages they can check</legend><div class="grid" style="--min:130px;gap:0 12px">${AD_LANGS.map(([c, n]) => `<label class="check"><input type="checkbox" name="iv-lang" value="${c}">${n}</label>`).join('')}</div></fieldset>
+    <div class="row"><button class="btn btn-primary" type="submit">Send invitation</button><button class="btn btn-outline" type="button" data-act="closeModal">Cancel</button></div></form>`); };
+FORMS.adInvite = f => { const m = S.modal.data; m.name = f.querySelector('#iv-name').value.trim(); m.email = f.querySelector('#iv-email').value.trim(); m.role = (f.querySelector('[name="iv-role"]:checked') || {}).value || 'reviewer';
+  const e = {}; if (!m.name) e.name = 1; if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email)) e.email = 1; m.err = e; if (Object.keys(e).length) { render(); return; }
+  const langs = [...f.querySelectorAll('[name="iv-lang"]:checked')].map(x => x.value);
+  S.ad.users.push({ id: 'u' + Date.now(), name: m.name, email: m.email, role: m.role, langs, status: 'Invited', last: 'Not yet' });
+  adLogAdd(`Invited ${m.name} as ${adRoleName(m.role)}`); S.modal = null; render(); toast(`Invitation sent to ${m.email}`); };
+CHANGE.adMe = v => { S.ad.me = v; const u = adMe(); if (S.ad.sec === 'access' && !can('access') && S.ad.accTab !== 'people') S.ad.accTab = 'people'; render(); toast(`Now signed in as ${u.name} (${adRoleName(u.role)})`); };
+CHANGE.adApprover = (v, el) => { adDraft(el.dataset.id).approver = v; render(); };
+INPUT.adSendNote = (v, el) => { adDraft(el.dataset.id).sendNote = v; };
+CHANGE.adRole = (v, el) => { const u = adUser(el.dataset.id); const old = u.role;
+  if (old === 'admin' && v !== 'admin' && S.ad.users.filter(x => x.role === 'admin' && x.status === 'Active').length < 2) { render(); toast('There must always be at least one administrator.'); return; }
+  u.role = v; adLogAdd(`Changed ${u.name} from ${adRoleName(old)} to ${adRoleName(v)}`); render(); toast(`${u.name} is now ${adRoleName(v) === 'Administrator' ? 'an' : 'a'} ${adRoleName(v)}.`); };
+{ const up = FORMS.adUpload; FORMS.adUpload = f => { const n = S.ad.drafts.length; up(f); if (S.ad.drafts.length > n) { const d = S.ad.drafts[S.ad.drafts.length - 1]; const me = adMe();
+    d.status = 'draft'; d.owner = me.id; d.how = d.how === 'Uploaded by the team' ? 'Uploaded by ' + me.name : d.how; d.hist = [[now(), `${me.name} saved it as a draft`]]; adLogAdd('Saved a draft', d.title); render(); } }; }
+{ const up = FORMS.adTrUpload; FORMS.adTrUpload = f => { const n = S.ad.drafts.length; up(f); if (S.ad.drafts.length > n) { const d = S.ad.drafts[S.ad.drafts.length - 1]; const me = adMe();
+    d.status = 'draft'; d.how = 'Uploaded by ' + me.name; d.hist = [[now(), `${me.name} uploaded a ${adLang(d.lang)} translation`]]; adLogAdd(`Uploaded a ${adLang(d.lang)} translation`, d.title); render(); } }; }
+{ const tr = ACT.adTranslate; ACT.adTranslate = (...x) => { const n = S.ad.drafts.length; tr(...x); const me = adMe();
+    setTimeout(() => { S.ad.drafts.slice(n).forEach(d => { d.status = 'draft'; d.hist = [[now(), `${me.name} created an AI translation draft (${adLang(d.lang)}) of ${d.fromVer || 'the current version'}`]]; adLogAdd(`Created an AI translation draft (${adLang(d.lang)})`, d.title); }); render(); }, 1500); }; }
+
 /* ---------- boot ---------- */
 parseHash();
 render(true);
