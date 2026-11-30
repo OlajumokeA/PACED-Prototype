@@ -2874,7 +2874,7 @@ const AD_INTRO = {
   home: 'Start here. This page shows what is waiting for you and when the AI crawler runs next.',
   review: 'The AI crawler checks our partner websites and lists what it finds here, in the shared spreadsheet and in an email to the team. Read each summary, open the link, and decide whether it belongs on the website.',
   publish: 'Upload a document, check it, then publish it. Nothing appears on the website until someone on the team presses Publish.',
-  translations: 'Make a document available in other languages. Create a draft with AI translation, or upload a translation you already have. Someone who reads the language checks every translation before it is published.',
+  translations: 'Make a document available in other languages. Create a draft with TranslatePress, or upload a translation you already have. Someone who reads the language checks every translation before it is published.',
   crawler: 'Choose which partner websites the AI crawler checks, how often it runs and who receives the email. You can also run it now.',
   analytics: 'How people use the website: downloads, visitors, languages and searches.'
 };
@@ -2989,9 +2989,9 @@ function adDraftRow(d) {
   }
   return `<article class="panel pad stack" style="--g:10px">
     <div class="row between"><strong>${esc(d.title)}</strong><span class="row" style="--g:6px">${partner ? '<span class="badge b-outline">From a partner</span>' : ''}<span class="badge ${st[1]}">${st[0]}</span><span class="badge b-neutral">${label}</span></span></div>
-    <span class="xs muted">${d.mode === 'link' ? 'Link only: ' + esc(d.link) : esc(d.file) + (d.size ? ' · ' + d.size : '')} · ${adLang(d.lang)} · ${esc(d.how)} · added ${esc(d.added)}</span>
+    <span class="xs muted">${d.mode === 'link' ? 'Link only: ' + esc(d.link) : esc(d.file) + (d.size ? ' · ' + d.size : '')} · ${adLang(d.lang)} · ${esc(d.how === 'AI translation' ? 'TranslatePress draft (DeepL)' : d.how)} · added ${esc(d.added)}</span>
     ${isTr ? `<span class="small">Translation of: <strong>${esc(r ? r.title : d.ofText || d.title)}</strong>${r ? ' <span class="xs muted">(linked to the document on the website)</span>' : ' <span class="xs muted">(not yet on the website; it will be published as its own document)</span>'}</span>` : ''}
-    ${d.how === 'AI translation' ? `<p class="xs muted" style="margin:0">${I('info', 13)} Machine translation of version ${esc(d.fromVer || 'current')}. Check medical terms, names and doses carefully.</p>` : ''}
+    ${d.how === 'AI translation' ? `<p class="xs muted" style="margin:0">${I('info', 13)} First draft by TranslatePress (DeepL engine) of version ${esc(d.fromVer || 'current')}. Check medical terms, names and doses carefully.${['RU', 'LV', 'RO'].includes(d.lang) ? '' : ' The medical glossary does not cover this language.'}</p>` : ''}
     ${d.opioid ? `<span class="xs muted">${I('alert', 13)} Mentions controlled medicines: the 18+ notice will be shown.</span>` : ''}
     ${actions}
     <details><summary class="xs" style="cursor:pointer;min-height:32px">History (${d.hist.length})</summary><ol class="vlist" style="padding-top:6px">${d.hist.map(h => `<li><span class="mono xs">${esc(h[0])}</span><span class="small">${esc(h[1])}</span></li>`).join('')}</ol></details>
@@ -3030,8 +3030,8 @@ function adPublishPage() {
           ${adSel('ad-disc', 'Discipline', 'discipline', FACETS.discipline.opts.map(o => [o[0], o[1]]), f.discipline || '', 'All disciplines')}
           ${adSel('ad-topic', 'Subject', 'topic', FACETS.topic.opts.map(o => [o[0], o[1]]), f.topic || '', 'Choose a subject')}</div></div>
         <label class="field" for="ad-sum">Summary in English (about 200 words)<textarea id="ad-sum" class="textarea" rows="6" data-input="adF" data-k="summary" aria-invalid="${!!e.summary}">${esc(f.summary || '')}</textarea><span class="hint" id="ad-wc">${wc} words</span>${adErr(e.summary, 'Add a summary of at least 30 words.')}</label>
-        <label class="field" for="ad-ru">Russian title and summary (the website is in English and Russian)<textarea id="ad-ru" class="textarea" rows="4" lang="ru" data-input="adF" data-k="ru" aria-invalid="${!!e.ru}">${esc(f.ru || '')}</textarea>${adErr(e.ru, 'Add the Russian version, or create it with AI and check it.')}</label>
-        <button type="button" class="btn btn-outline" style="align-self:flex-start" data-act="adRuAI" ${a.ruBusy ? 'disabled' : ''}>${a.ruBusy ? '<span class="spin"></span> Translating…' : `${I('sparkle', 16)} Create the Russian version with AI`}</button>` : ''}
+        <label class="field" for="ad-ru">Russian title and summary (the website is in English and Russian)<textarea id="ad-ru" class="textarea" rows="4" lang="ru" data-input="adF" data-k="ru" aria-invalid="${!!e.ru}">${esc(f.ru || '')}</textarea>${adErr(e.ru, 'Add the Russian version, or create it with TranslatePress and check it.')}</label>
+        <button type="button" class="btn btn-outline" style="align-self:flex-start" data-act="adRuAI" ${a.ruBusy ? 'disabled' : ''}>${a.ruBusy ? '<span class="spin"></span> Translating…' : `${I('sparkle', 16)} Create the Russian version with TranslatePress`}</button>` : ''}
         <fieldset style="border:0;margin:0;padding:0" class="stack"><legend style="font-weight:600;margin-bottom:6px">Safety and rights</legend>
           <label class="check"><input type="checkbox" data-act="adFlag" data-arg="opioid" ${f.opioid ? 'checked' : ''}>It mentions controlled medicines such as opioids (an 18+ notice will be shown)</label>
           <label class="check"><input type="checkbox" data-act="adFlag" data-arg="photos" ${f.photos ? 'checked' : ''}>It contains photos of people who can be identified</label>
@@ -3056,7 +3056,7 @@ function adTrPage() {
       ${pend.length ? pend.map(adDraftRow).join('') : `<div class="panel empty"><p>No translations waiting.</p></div>`}</section>
     <div class="g2" style="align-items:start">
       <section class="panel pad stack" style="--g:14px" aria-labelledby="tr2">
-        <div id="tr2">${adH2('Create a translation with AI', 'The AI makes a first draft of the document and its summary. It must be checked before it is published.')}</div>
+        <div id="tr2">${adH2('Create a translation with TranslatePress', 'TranslatePress makes a first draft of the document and its summary using its DeepL engine. Russian, Latvian and Romanian use the PACED medical glossary; for the other languages, check medical terms extra carefully. Every draft is checked before it is published.')}</div>
         <label class="field" for="tr-doc">Document<select id="tr-doc" class="select" data-change="adTrDoc">${docOpts(doc.id)}</select></label>
         <fieldset style="border:0;margin:0;padding:0"><legend style="font-weight:600;margin-bottom:6px">Translate into</legend>
           <div class="grid" style="--min:150px;gap:2px 12px">${AD_LANGS.map(([c, n]) => { const has = doc.langs.includes(c) && !out(doc).includes(c); const dr = pendFor(c);
@@ -3199,7 +3199,7 @@ Object.assign(ACT, {
   adFlag(k, el) { S.ad.form[k] = el.checked; if (k === 'photos') render(); },
   adRuAI() { const a = S.ad; const f = a.form; if (!(f.summary || '').trim() && !(f.title || '').trim()) { toast('Add the English title and summary first'); return; }
     a.ruBusy = true; render();
-    setTimeout(() => { a.ruBusy = false; f.ru = `[Черновик машинного перевода: проверьте перед публикацией]\n${f.title || ''}\n\n[Russian AI translation of the ${words(f.summary)}-word summary appears here. In the live platform DeepL writes it through TranslatePress, using the PACED medical glossary.]`; render(); toast('Russian draft created. Please check it.'); }, 1200); },
+    setTimeout(() => { a.ruBusy = false; f.ru = `[Черновик машинного перевода: проверьте перед публикацией]\n${f.title || ''}\n\n[Russian draft of the ${words(f.summary)}-word summary, written by TranslatePress with its DeepL engine and the PACED medical glossary. In the live platform the real translation appears here for checking.]`; render(); toast('Russian draft created. Please check it.'); }, 1200); },
   adTrLang(c, el) { S.ad.tr.langs[c] = el.checked; },
   adTranslate() { const a = S.ad; const doc = RESOURCES.find(r => r.id === a.tr.doc) || RESOURCES[0];
     const langs = AD_LANGS.filter(([c]) => a.tr.langs[c] && !(doc.langs.includes(c) && !(doc.outdated || []).includes(c)) && !a.drafts.some(d => d.of === doc.id && d.lang === c));
@@ -3311,11 +3311,11 @@ function adNorm(d) { if (!d.status) { d.status = 'draft'; d.hist = d.hist || [[d
 { const D = id => S.ad.drafts.find(d => d.id === id);
   Object.assign(D('dr1'), { status: 'waiting', checked: true, sentBy: 'u4', approver: 'u2', sendNote: 'Checked against the IAHPC page. Good for the primary care section.',
     hist: [['Mon 21 Sep, 10:40', 'Nino B. added it from the AI crawler and saved it as a draft'], ['Mon 21 Sep, 11:05', 'Nino B. checked it and sent it to Maria P. for approval']] });
-  Object.assign(D('dr2'), { status: 'draft', hist: [['Tue 22 Sep, 09:15', 'Dr A. Karimova created a Kyrgyz AI translation of v3']] });
+  Object.assign(D('dr2'), { status: 'draft', hist: [['Tue 22 Sep, 09:15', 'Dr A. Karimova created a Kyrgyz TranslatePress draft of v3']] });
   Object.assign(D('dr3'), { status: 'draft', hist: [['Wed 23 Sep, 14:05', 'PACED Georgia (partner) uploaded a Georgian translation. Pending review.']] }); }
 S.ad.log = [
   { when: 'Wed 23 Sep, 14:05', who: 'PACED Georgia (partner)', action: 'Uploaded a translation (pending review)', item: 'Assessing Pain in Patients Who Cannot Self-Report (Georgian)' },
-  { when: 'Tue 22 Sep, 09:15', who: 'Dr A. Karimova', action: 'Created an AI translation draft', item: 'Cancer Pain Management: 2026 Regional Consensus Update (Kyrgyz)' },
+  { when: 'Tue 22 Sep, 09:15', who: 'Dr A. Karimova', action: 'Created a TranslatePress translation draft', item: 'Cancer Pain Management: 2026 Regional Consensus Update (Kyrgyz)' },
   { when: 'Mon 21 Sep, 11:05', who: 'Nino B.', action: 'Sent for approval to Maria P.', item: 'Essential practices in palliative care: updated list' },
   { when: 'Mon 21 Sep, 09:30', who: 'Maria P.', action: 'Invited Aigerim S. as Reviewer', item: '' },
   { when: 'Mon 21 Sep, 06:30', who: 'AI crawler', action: 'Weekly run: 6 new items, email sent to the team', item: '' }
@@ -3520,7 +3520,7 @@ Object.assign(ACT, {
 CHANGE.adFormAppr = (v, el) => { const pg = el.dataset.k; adFS(pg).appr = v; const e = pg === 'translations' ? S.ad.trErr : S.ad.formErr; if (e && e.appr) { delete e.appr; render(); } };
 INPUT.adFormNote = (v, el) => { adFS(el.dataset.k).note = v; };
 { const tr = ACT.adTranslate; ACT.adTranslate = (...x) => { const n = S.ad.drafts.length; tr(...x); const me = adMe();
-    setTimeout(() => { S.ad.drafts.slice(n).forEach(d => { d.status = 'draft'; d.hist = [[now(), `${me.name} created an AI translation draft (${adLang(d.lang)}) of ${d.fromVer || 'the current version'}`]]; adLogAdd(`Created an AI translation draft (${adLang(d.lang)})`, d.title); }); render(); }, 1500); }; }
+    setTimeout(() => { S.ad.drafts.slice(n).forEach(d => { d.status = 'draft'; d.hist = [[now(), `${me.name} created a TranslatePress translation draft (${adLang(d.lang)}) of ${d.fromVer || 'the current version'}`]]; adLogAdd(`Created a TranslatePress translation draft (${adLang(d.lang)})`, d.title); }); render(); }, 1500); }; }
 CHANGE.adTuSel = (v, el) => { S.ad.trUp[el.dataset.k] = v; render(); };
 { const fsel = CHANGE.adFsel; CHANGE.adFsel = (v, el) => { fsel(v, el); if (el.dataset.k === 'lang') render(); }; }
 
