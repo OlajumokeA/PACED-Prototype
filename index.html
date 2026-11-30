@@ -998,8 +998,10 @@ function toast(msg, undo) {
 }
 
 /* ---------- routing ---------- */
-const NAV = ['home', 'hub', 'digest', 'pubs', 'events', 'partners', 'network', 'about'];
-const NAV_OF = { home: 'home', hub: 'hub', courses: 'hub', course: 'hub', digest: 'digest', article: 'digest', pubs: 'pubs', events: 'events', event: 'events', academy: 'hub', study: 'hub', cert: 'hub', mylearning: 'hub', partners: 'partners', network: 'network', about: 'about', donate: 'donate' };
+const NAV = ['home', 'hub', 'digest', 'events', 'network', 'about'];
+const HUB_TABS = [['hub', 'Resource library', 'Библиотека ресурсов'], ['academy', 'PACED Academy', 'PACED Academy'], ['courses', 'Courses portal', 'Портал курсов'], ['partners', 'Partner resources', 'Ресурсы партнёров']];
+const hubTabs = cur => `<nav class="subtabs" aria-label="Knowledge hub sections" style="margin-top:12px">${HUB_TABS.map(([k, en, ru]) => `<a href="#${k}" ${cur === k ? 'aria-current="page"' : ''}>${esc(L(en, ru))}</a>`).join('')}</nav>`;
+const NAV_OF = { home: 'home', hub: 'hub', courses: 'hub', course: 'hub', digest: 'digest', article: 'digest', pubs: 'digest', events: 'events', event: 'events', academy: 'hub', study: 'hub', cert: 'hub', mylearning: 'hub', partners: 'hub', network: 'network', about: 'about', donate: 'donate' };
 function parseHash() {
   const h = (location.hash || '#home').slice(1) || 'home';
   if (h === 'main') return;
@@ -1023,7 +1025,7 @@ function header() {
         `<button role="menuitem" class="check" style="width:100%;background:none;border:0;justify-content:space-between;color:var(--ink)" data-act="resLang" data-arg="${c}"><span lang="${c}">${n}</span><span class="xs muted">${e}</span></button>`).join('')}
     </div>` : '';
   const sel = (k, any, extra) => `<label class="ssel${extra ? ' ssel-extra' : ''}"><span class="sr">${esc(L(FACETS[k].en, FACETS[k].ru))}</span><select class="select" data-change="sFacet" data-k="${k}" aria-label="${esc(L(FACETS[k].en, FACETS[k].ru))}"><option value="">${esc(any)}</option>${FACETS[k].opts.map(([id, en, ru]) => `<option value="${id}" ${S.search.f[k][0] === id ? 'selected' : ''}>${esc(L(en, ru))}</option>`).join('')}</select></label>`;
-  const facets = sel('topic', t('subjectAny')) + sel('discipline', t('discAny')) + sel('country', t('countryAny'), true);
+  const facets = sel('country', t('countryAny'));
   return `
   <div class="util"><div class="wrap">
     <div class="row" style="--g:10px">
@@ -1425,7 +1427,7 @@ PAGES.hub = () => {
   const matched = q ? [...new Set(toks().flatMap(expand))].filter(s => !toks().includes(s)).slice(0, 4) : [];
   return `<div class="wrap">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / ${tn('hub')}</nav>
-    <nav class="subtabs" aria-label="Knowledge hub sections" style="margin-top:12px"><a href="#hub" aria-current="page">Resource library</a><a href="#academy">PACED Academy</a><a href="#courses">Courses portal</a><a href="#partners">Partner resources</a></nav>
+    ${hubTabs('hub')}
     <div class="page-head" style="align-items:flex-end"><div class="stack" style="--g:10px;max-width:78ch"><h1>${tn('hub')}</h1>
       <p class="lede hub-sub">${t('hubLede')}</p></div></div>
     <div class="row between" style="margin-bottom:16px;gap:12px"><p class="muted">${q ? `${t('resultsFor')} <strong style="color:var(--ink)" ${/[а-яё]/i.test(q) ? 'lang="ru"' : ''}>«${esc(q)}»</strong> · ` : ''}${all.length} ${S.lang === 'ru' ? 'материалов' : 'resources'}${matched.length ? ` · also matched <strong style="color:var(--ink)">${matched.map(esc).join(', ')}</strong> across scripts` : ''}</p>
@@ -1530,7 +1532,7 @@ PAGES.courses = () => {
   const c = S.courses; const list = filteredCourses();
   return `<div class="wrap">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / <a href="#hub">${tn('hub')}</a> / Courses portal</nav>
-    <nav class="subtabs" aria-label="Knowledge hub sections" style="margin-top:12px"><a href="#hub">Resource library</a><a href="#academy">PACED Academy</a><a href="#courses" aria-current="page">Courses portal</a><a href="#partners">Partner resources</a></nav>
+    ${hubTabs('courses')}
     <div class="page-head"><div class="stack" style="--g:8px"><h1>${t('coursesPortal')}</h1><p class="lede">${t('coursesPortalLede')}</p></div><p class="small muted">Reviewed quarterly by the PACED education board</p></div>
     <div class="stack" style="--g:24px">
     <ul class="legend3" style="list-style:none;margin:0;padding:0" aria-label="What the source labels mean">
@@ -1730,6 +1732,7 @@ PAGES.academy = () => {
   const list = AC_IDS.map(acCourse).filter(c => (cat === 'all' || ACADEMY[c.id].disc === cat) && (!q || [c.title, c.titleRu, ...ACADEMY[c.id].skills].join(' ').toLowerCase().includes(q)));
   const mine = S.user ? AC_IDS.filter(id => S.learn[id]) : [];
   return `${acPhase()}
+  <div class="wrap"><nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / <a href="#hub">${tn('hub')}</a> / PACED Academy</nav>${hubTabs('academy')}</div>
   <section class="ac-hero"><div class="wrap">
     <div class="stack" style="--g:18px"><p class="eyebrow">PACED Academy</p><h1>Free palliative care courses, with certificates you can share</h1>
       <p class="lede">Self-paced courses written by clinicians from the region. Register once, learn in English or Russian, and earn a CPD certificate with a verification code.</p>
@@ -1954,10 +1957,10 @@ PAGES.digest = () => {
   const feat = items.find(r => r.featured); const rest = items.filter(r => r !== feat);
   const ru = d.sumLang === 'ru';
   return `<div class="wrap">
-    <div class="page-head"><div class="stack" style="--g:8px"><h1>${tn('digest')}</h1><p class="lede">${t('digestLedeLong')}</p><p class="small">${L('Looking for guidelines and reports written by PACED?', 'Ищете руководства и отчёты PACED?')} <a href="#pubs">${tn('pubs')} →</a></p></div>
+    <div class="page-head"><div class="stack" style="--g:8px"><h1>${tn('digest')}</h1><p class="lede">${t('digestLedeLong')}</p></div>
       <div class="row" role="group" aria-label="Summary language" style="--g:8px"><span class="small muted">Summaries in</span><div class="seg"><button aria-pressed="${!ru}" data-act="sumLang" data-arg="en">EN</button><button lang="ru" aria-pressed="${ru}" data-act="sumLang" data-arg="ru">RU</button></div></div></div>
     <div class="row" style="--g:8px;margin-bottom:24px">
-      ${[['all', 'All items'], ['news', 'Regional news'], ['journal', 'Research'], ['case', 'Case studies']].filter(([v]) => v === 'all' || RESOURCES.some(r => !isPacedPub(r) && r.type === v)).map(([v, l]) => `<button class="chip" aria-pressed="${d.type === v}" data-act="dType" data-arg="${v}">${l}</button>`).join('')}
+      ${newsTabs(d.type)}
       <label class="row small muted" style="--g:8px;margin-left:8px;flex:1 1 240px;min-width:0;flex-wrap:nowrap" for="dtag">Tag<select id="dtag" class="select" style="flex:1;min-width:0" data-change="dTag"><option value="any">Any tag (EN ↔ RU)</option>${Object.entries(TAGS).map(([k, v]) => `<option value="${k}" ${d.tag === k ? 'selected' : ''}>${v[0]} ↔ ${v[1]}</option>`).join('')}</select></label>
       ${d.tag !== 'any' ? `<button class="pill" data-act="dTagClear">${TAGS[d.tag][0]} ↔ ${TAGS[d.tag][1]} ${I('x', 14)}</button>` : ''}
     </div>
@@ -1974,9 +1977,13 @@ PAGES.digest = () => {
     ${rest.length ? `<section class="grid" style="--min:420px" aria-label="Digest items">${rest.map(digestCard).join('')}</section>` : (!feat ? `<div class="panel empty"><p>No items for this filter.</p><button class="btn btn-primary" style="margin-top:12px" data-act="dReset">Show all items</button></div>` : '')}
   </div>`;
 };
+function newsTabs(cur) {
+  const tabs = [['all', 'All items', 'Все материалы'], ['pubs', 'PACED Publications', 'Публикации PACED'], ['journal', 'Research', 'Исследования'], ['case', 'Case studies', 'Кейсы']].filter(([v]) => v === 'all' || v === 'pubs' || RESOURCES.some(r => !isPacedPub(r) && r.type === v));
+  return tabs.map(([v, en, ru]) => `<button class="chip" aria-pressed="${cur === v}" data-act="dType" data-arg="${v}">${esc(L(en, ru))}</button>`).join('');
+}
 Object.assign(ACT, {
   sumLang(v) { S.digest.sumLang = v; render(); },
-  dType(v) { S.digest.type = v; render(); },
+  dType(v) { if (v === 'pubs') { if (S.route !== 'pubs') go('pubs'); return; } S.digest.type = v; if (S.route !== 'digest') go('digest'); else render(); },
   dTagClear() { S.digest.tag = 'any'; render(); },
   dReset() { S.digest.type = 'all'; S.digest.tag = 'any'; render(); },
   tagFilter(k) { S.digest.tag = k; S.digest.type = 'all'; if (S.route !== 'digest') go('digest'); else render(); toast(`Tag: ${TAGS[k][0]} ↔ ${TAGS[k][1]}`); },
@@ -1997,9 +2004,10 @@ PAGES.pubs = () => {
   const list = all.filter(r => S.pubType === 'all' || r.type === S.pubType || (S.pubType === 'report' && r.type === 'brief'));
   const typeName = r => r.type === 'report' ? L('Report', 'Отчёт') : r.type === 'brief' ? L('Policy brief', 'Аналитическая записка') : TYPE_LABEL(r.type);
   return `<div class="wrap">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / ${tn('pubs')}</nav>
-    <div class="page-head"><div class="stack" style="--g:8px;max-width:72ch"><h1>${tn('pubs')}</h1><p class="lede">${t('pubsLede')}</p><p class="small">${L('For news and research from partners and international sources, see', 'Новости и исследования партнёров и международных источников —')} <a href="#digest">${tn('digest')} →</a></p></div></div>
-    <div class="row" style="--g:8px;margin-bottom:24px">${PUB_TYPES.map(([v, en, ru]) => `<button class="chip" aria-pressed="${S.pubType === v}" data-act="pubType" data-arg="${v}">${esc(L(en, ru))}</button>`).join('')}</div>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / <a href="#digest">${tn('digest')}</a> / ${tn('pubs')}</nav>
+    <div class="page-head"><div class="stack" style="--g:8px;max-width:72ch"><h1>${tn('pubs')}</h1><p class="lede">${t('pubsLede')}</p></div></div>
+    <div class="row" role="group" aria-label="${tn('digest')}" style="--g:8px;margin-bottom:16px">${newsTabs('pubs')}</div>
+    <div class="row" role="group" aria-label="${L('Publication type', 'Тип публикации')}" style="--g:8px;margin-bottom:24px"><span class="small muted">${L('Type', 'Тип')}</span>${PUB_TYPES.map(([v, en, ru]) => `<button class="chip" aria-pressed="${S.pubType === v}" data-act="pubType" data-arg="${v}">${esc(L(en, ru))}</button>`).join('')}</div>
     <section class="grid" style="--min:300px" aria-label="${tn('pubs')}">${list.map(r => { const yr = r.updated.slice(-4); const isArt = RESOURCES.includes(r); return `<article class="pubcard pub-${r.type}">
       <div class="cover"><span class="eyebrow" style="color:#B5D4FF">${esc(typeName(r))}</span><span class="yr">${yr}</span>${LOGO('#ffffff22', 28)}</div>
       <div class="body"><h3>${isArt ? `<a href="#article-${r.id}">${esc(S.lang === 'ru' ? r.ru : r.title)}</a>` : esc(S.lang === 'ru' ? r.ru : r.title)}</h3>
@@ -2273,6 +2281,8 @@ PAGES.event = () => {
 
 /* ---------- partners ---------- */
 PAGES.partners = () => `<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="#home">${tn('home')}</a> / <a href="#hub">${tn('hub')}</a> / ${tn('partners')}</nav>
+  ${hubTabs('partners')}
   <div class="page-head"><div class="stack" style="--g:8px"><h1>${tn('partners')}</h1><p class="lede">${t('partnersLede')}</p></div></div>
   <section class="grid" style="--min:300px" aria-label="Partners">${PARTNERS.map((p, i) => `<article class="panel pad stack" style="--g:12px"><div class="row" style="--g:12px;flex-wrap:nowrap"><span aria-hidden="true" style="width:48px;height:48px;border-radius:10px;background:var(--teal-tint);border:1px solid var(--teal-line);display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--teal-ink);flex-shrink:0">${p[0].slice(0, 3)}</span><div><h2 style="font-size:1.15rem">${esc(p[1])}</h2><span class="mono muted">${p[2].replace(/^https?:\/\/(www\.)?/, '')}</span></div></div>
     <p class="small muted">${esc(p[3])}</p><span class="ext-note">${I('info', 13)} External Partner Link</span><button class="btn btn-teal-outline" style="margin-top:auto" data-act="extPartner" data-arg="${i}">Visit ${esc(p[0])} ${I('ext', 16)}</button></article>`).join('')}</section>
